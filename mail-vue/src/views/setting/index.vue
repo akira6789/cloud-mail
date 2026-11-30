@@ -51,15 +51,7 @@
       <div class="title" id="theme-label">{{$t('themeStyle')}}</div>
       <ThemeSelector/>
     </div>
-    <div class="preference-item">
-      <div class="title">{{$t('noticeTitle')}}</div>
-      <div class="language-row setting-row">
-        <div>{{$t('noticeInfo')}}</div>
-        <div>
-          <el-button @click="uiStore.showNotice()">{{$t('viewNotice')}}</el-button>
-        </div>
-      </div>
-    </div>
+    
     <div class="del-email" v-perm="'my:delete'">
       <div class="title">{{$t('deleteUser')}}</div>
       <div style="color: var(--regular-text-color);">
