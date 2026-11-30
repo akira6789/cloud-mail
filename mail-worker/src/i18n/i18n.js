@@ -25,7 +25,7 @@ const resources = {
 };
 
 i18next.init({
-	fallbackLng: 'en',
+	fallbackLng: 'vi',
 	resources,
 });
 
