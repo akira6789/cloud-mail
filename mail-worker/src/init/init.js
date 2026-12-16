@@ -17,9 +17,18 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
+		await this.v3_8DB(c);
 		await userService.initAdmin(c);
 	},
 
+	async v3_8DB(c) {
+		try {
+			await c.env.db.prepare(`ALTER TABLE account ADD COLUMN signature TEXT NOT NULL DEFAULT '';`).run();
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+	
 	async v3_7DB(c) {
 		try {
 			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN group_config TEXT NOT NULL DEFAULT '{}';`).run();
