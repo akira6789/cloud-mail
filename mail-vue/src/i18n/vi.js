@@ -416,6 +416,10 @@ const vi = {
     importJsonErrorMsg: 'File JSON bị lỗi định dạng, không thể đọc.',
     saveGroupSuccessMsg: 'Đã lưu cấu hình nhóm email thành công!',
     groupSetting: 'Cài đặt Nhóm Email'
+    emailSignature: 'Chữ ký email',
+    selectEmailAccount: 'Chọn địa chỉ email',
+    signaturePlaceholder: 'Nhập chữ ký (hỗ trợ định dạng văn bản, chèn ảnh/logo)...',
+    saveSignatureSuccess: 'Đã lưu chữ ký email',
 }
 
 export default vi
