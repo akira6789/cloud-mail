@@ -32,6 +32,41 @@
         </div>
       </div>
     </div>
+
+    <div class="signature-section">
+      <div class="title">{{ $t('emailSignature') }}</div>
+      <div class="setting-row">
+        <div>{{ $t('selectEmailAccount') }}</div>
+        <div>
+          <el-select
+              v-model="selectedAccountId"
+              style="width: 100%"
+              @change="onSelectSignatureAccount"
+          >
+            <el-option
+                v-for="acc in myAccounts"
+                :key="acc.accountId"
+                :label="acc.email"
+                :value="acc.accountId"
+            />
+          </el-select>
+        </div>
+      </div>
+      <div class="signature-editor-wrap">
+        <tiny-editor
+            ref="sigEditorRef"
+            editor-id="signature-editor"
+            :def-value="signatureHtml"
+            @change="(val) => signatureHtml = val"
+        />
+      </div>
+      <div>
+        <el-button type="primary" :loading="sigLoading" @click="saveSignature">
+          {{ $t('save') }}
+        </el-button>
+      </div>
+    </div>
+
     <div class="language">
       <div class="title">{{$t('language')}}</div>
       <div class="language-row setting-row">
@@ -73,16 +108,17 @@
   </div>
 </template>
 <script setup>
-import {reactive, ref, defineOptions} from 'vue'
+import {onMounted, reactive, ref, defineOptions} from 'vue'
 import {resetPassword, userDelete} from "@/request/my.js";
 import {useUserStore} from "@/store/user.js";
 import router from "@/router/index.js";
-import {accountSetName} from "@/request/account.js";
+import {accountList, accountSetName, accountSetSignature} from "@/request/account.js";
 import {useAccountStore} from "@/store/account.js";
 import {useI18n} from "vue-i18n";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import ThemeSelector from "@/components/theme-selector/index.vue";
+import tinyEditor from "@/components/tiny-editor/index.vue";
 
 const { t } = useI18n()
 const accountStore = useAccountStore()
@@ -94,9 +130,78 @@ const setNameShow = ref(false)
 const accountName = ref(null)
 const langSelect = ref(settingStore.lang)
 
+const myAccounts = ref([])
+const selectedAccountId = ref(null)
+const signatureHtml = ref('')
+const sigLoading = ref(false)
+const sigEditorRef = ref(null)
+
 defineOptions({
   name: 'setting'
 })
+
+onMounted(async () => {
+  try {
+    const list = await accountList(0, 30, 9999999999)
+    myAccounts.value = Array.isArray(list) ? list : []
+    const defaultId = userStore.user?.account?.accountId || myAccounts.value[0]?.accountId
+    if (defaultId) {
+      selectedAccountId.value = defaultId
+      onSelectSignatureAccount(defaultId)
+    }
+  } catch (e) {
+    console.error('Lỗi tải danh sách địa chỉ email:', e)
+  }
+})
+
+function onSelectSignatureAccount(accId) {
+  const target = myAccounts.value.find(item => item.accountId === accId)
+  signatureHtml.value = target?.signature || ''
+}
+
+async function convertBlobImagesToBase64(html) {
+  if (!html || !html.includes('blob:')) return html
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(html, 'text/html')
+  const imgs = Array.from(doc.querySelectorAll('img[src^="blob:"]'))
+  for (const img of imgs) {
+    try {
+      const res = await fetch(img.getAttribute('src'))
+      const blob = await res.blob()
+      const dataUrl = await new Promise((resolve) => {
+        const reader = new FileReader()
+        reader.onloadend = () => resolve(reader.result)
+        reader.readAsDataURL(blob)
+      })
+      img.setAttribute('src', dataUrl)
+    } catch (e) {
+      console.warn('Bỏ qua ảnh blob không thể chuyển đổi:', e)
+    }
+  }
+  return doc.body.innerHTML
+}
+
+async function saveSignature() {
+  if (!selectedAccountId.value || sigLoading.value) return
+  sigLoading.value = true
+  try {
+    const rawHtml = sigEditorRef.value ? sigEditorRef.value.getContent() : signatureHtml.value
+    const cleanHtml = await convertBlobImagesToBase64(rawHtml)
+    await accountSetSignature(selectedAccountId.value, cleanHtml)
+    const target = myAccounts.value.find(item => item.accountId === selectedAccountId.value)
+    if (target) target.signature = cleanHtml
+    if (userStore.user?.account?.accountId === selectedAccountId.value) {
+      userStore.user.account.signature = cleanHtml
+    }
+    ElMessage({
+      message: t('saveSignatureSuccess'),
+      type: 'success',
+      plain: true,
+    })
+  } finally {
+    sigLoading.value = false
+  }
+}
 
 function showSetName() {
   accountName.value = userStore.user.name
@@ -284,6 +389,21 @@ function submitPwd() {
         cursor: pointer;
       }
 
+    }
+  }
+
+  .signature-section {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 40px;
+
+    .signature-editor-wrap {
+      height: 240px;
+      max-width: 680px;
+      border: 1px solid var(--el-border-color);
+      border-radius: 6px;
+      overflow: hidden;
     }
   }
 
