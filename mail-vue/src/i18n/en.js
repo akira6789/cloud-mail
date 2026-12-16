@@ -421,6 +421,7 @@ const en = {
     selectEmailAccount: 'Select email address',
     signaturePlaceholder: 'Enter signature (supports rich text, images/logos)...',
     saveSignatureSuccess: 'Email signature saved',
+    
 }
 
 export default en
