@@ -417,6 +417,10 @@ const en = {
     importJsonErrorMsg: 'Malformed JSON file, unable to read.',
     saveGroupSuccessMsg: 'Group email configuration saved successfully!',
     groupSetting: 'Group Email Settings'
+    emailSignature: 'Email Signature',
+    selectEmailAccount: 'Select email address',
+    signaturePlaceholder: 'Enter signature (supports rich text, images/logos)...',
+    saveSignatureSuccess: 'Email signature saved',
 }
 
 export default en
