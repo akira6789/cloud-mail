@@ -168,6 +168,7 @@ import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} fro
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
+import {accountList} from "@/request/account.js";
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -205,6 +206,7 @@ const percent = ref(0)
 let percentMessage = null
 let sending = false
 const defValue = ref('')
+const initialComposeContent = ref('')
 const contactsTabRef = ref({})
 const showContacts = ref(false)
 const contactTarget = ref('receive')
@@ -261,6 +263,50 @@ const sendButtonLabel = computed(() => {
   if (form.manyType === 'divide') return separateSendLabel.value
   return togetherSendLabel.value
 })
+
+function syncSenderAccount() {
+  if (!accountStore.currentAccount?.email) {
+    form.sendEmail = userStore.user.email;
+    form.accountId = userStore.user.account.accountId;
+    form.name = userStore.user.name;
+  } else {
+    form.sendEmail = accountStore.currentAccount.email;
+    form.accountId = accountStore.currentAccount.accountId;
+    form.name = accountStore.currentAccount.name;
+  }
+}
+
+async function resolveCurrentSignatureHtml() {
+  syncSenderAccount();
+  let sig = '';
+
+  if (accountStore.currentAccount?.accountId === form.accountId && typeof accountStore.currentAccount?.signature === 'string') {
+    sig = accountStore.currentAccount.signature;
+  } else if (userStore.user?.account?.accountId === form.accountId && typeof userStore.user?.account?.signature === 'string') {
+    sig = userStore.user.account.signature;
+  } else {
+    try {
+      const list = await accountList(0, 30, 9999999999);
+      const found = Array.isArray(list) ? list.find(item => item.accountId === form.accountId) : null;
+      sig = found?.signature || '';
+      if (accountStore.currentAccount?.accountId === form.accountId) {
+        accountStore.currentAccount.signature = sig;
+      }
+      if (userStore.user?.account?.accountId === form.accountId) {
+        userStore.user.account.signature = sig;
+      }
+    } catch (e) {
+      sig = '';
+    }
+  }
+
+  const trimmed = String(sig || '').trim();
+  if (!trimmed || trimmed === '<div><br></div>' || trimmed === '<p><br></p>') {
+    return '';
+  }
+
+  return `<div class="cm-signature"><br><div>--</div>${trimmed}</div>`;
+}
 
 function clearCcBcc() {
   form.ccEmail = []
@@ -597,6 +643,8 @@ function resetForm() {
   form.sendType = ''
   form.emailId = 0
   form.draftId = null
+  defValue.value = ''
+  initialComposeContent.value = ''
   backReply.content = ''
   backReply.subject = ''
   backReply.receiveEmail = []
@@ -614,7 +662,7 @@ function focusChange() {
   hideEmptyCcBcc()
 }
 
-function openForward(email) {
+async function openForward(email) {
   resetForm();
 
   email.subject = email.subject || ''
@@ -622,13 +670,16 @@ function openForward(email) {
   form.subject = email.subject
   form.sendType = 'forward'
 
+  const sigHtml = await resolveCurrentSignatureHtml()
   defValue.value = ''
 
   setTimeout(() => {
     defValue.value = `
+      <div><br></div>
+      ${sigHtml}
       ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
     `
-    open()
+    open(true)
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -640,7 +691,7 @@ function openForward(email) {
   });
 }
 
-function openReply(email) {
+async function openReply(email) {
 
   resetForm();
 
@@ -655,11 +706,13 @@ function openReply(email) {
   form.sendType = 'reply'
   form.emailId = email.emailId
 
+  const sigHtml = await resolveCurrentSignatureHtml()
   defValue.value = ''
 
   setTimeout(() => {
     defValue.value = `
-    <div></div>
+    <div><br></div>
+    ${sigHtml}
     <div>
     <br>
         ${formatDetailDate(email.createTime)} ${email.name} &lt${email.sendEmail}&gt ${t('wrote')}:
@@ -669,7 +722,7 @@ function openReply(email) {
           ${formatImage(email.content) || `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${email.text}</pre>`}
       </article>
     </blockquote>`
-    open()
+    open(true)
 
     nextTick(() => {
       backReply.content = editor.value.getContent()
@@ -687,15 +740,17 @@ function formatImage(content) {
   return content.replace(/{{domain}}/g, toOssDomain(domain) + '/');
 }
 
-function open() {
-  if (!accountStore.currentAccount.email) {
-    form.sendEmail = userStore.user.email;
-    form.accountId = userStore.user.account.accountId;
-    form.name = userStore.user.name;
-  } else {
-    form.sendEmail = accountStore.currentAccount.email;
-    form.accountId = accountStore.currentAccount.accountId;
-    form.name = accountStore.currentAccount.name;
+async function open(preserveContent = false) {
+  syncSenderAccount();
+  if (!preserveContent) {
+    const sigHtml = await resolveCurrentSignatureHtml();
+    defValue.value = '';
+    setTimeout(() => {
+      defValue.value = sigHtml ? `<div><br></div>${sigHtml}` : '';
+      nextTick(() => {
+        initialComposeContent.value = editor.value.getContent();
+      });
+    });
   }
   show.value = true;
   editor.value.focus()
@@ -745,7 +800,10 @@ function close() {
     return;
   }
 
-  if (!(form.content || form.subject || form.receiveEmail.length > 0 || form.ccEmail.length > 0 || form.bccEmail.length > 0)) {
+  const currentEditorHtml = editor.value.getContent();
+  const isUnmodifiedCompose = !form.sendType && currentEditorHtml === initialComposeContent.value;
+
+  if ((isUnmodifiedCompose || !currentEditorHtml) && !form.subject && form.receiveEmail.length === 0 && form.ccEmail.length === 0 && form.bccEmail.length === 0) {
     show.value = false
     resetForm()
     return;
