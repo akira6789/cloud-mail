@@ -417,5 +417,9 @@ const zh = {
     importJsonErrorMsg: 'JSON 文件格式错误，无法读取。',
     saveGroupSuccessMsg: '邮件组配置保存成功！',
     groupSetting: '邮件组设置',
+    emailSignature: '邮件签名',
+    selectEmailAccount: '选择邮箱地址',
+    signaturePlaceholder: '输入签名内容（支持富文本格式、插入图片/Logo）...',
+    saveSignatureSuccess: '邮件签名已保存',
 }
 export default zh
