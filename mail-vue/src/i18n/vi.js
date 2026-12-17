@@ -420,6 +420,7 @@ const vi = {
     selectEmailAccount: 'Chọn địa chỉ email',
     signaturePlaceholder: 'Nhập chữ ký (hỗ trợ định dạng văn bản, chèn ảnh/logo)...',
     saveSignatureSuccess: 'Đã lưu chữ ký email',
+    enableSignature: 'Bật chữ ký',
 }
 
 export default vi
