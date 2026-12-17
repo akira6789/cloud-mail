@@ -8,7 +8,7 @@
           </span>
           <span class="sender">{{ $t('sender') }}:</span>
           <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email"><{{ form.sendEmail }}></span>
+          <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
         </div>
         <div @click="close" style="cursor: pointer;">
           <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
@@ -300,12 +300,19 @@ async function resolveCurrentSignatureHtml() {
     }
   }
 
-  const trimmed = String(sig || '').trim();
-  if (!trimmed || trimmed === '<div><br></div>' || trimmed === '<p><br></p>') {
+  const raw = String(sig || '');
+  // Chỉ chèn khi người dùng đã chủ động bật công tắc chữ ký
+  if (!raw.startsWith('<!--sig:on-->')) {
     return '';
   }
 
-  return `<div class="cm-signature"><br><div>--</div>${trimmed}</div>`;
+  const body = raw.slice('<!--sig:on-->'.length).trim();
+  const plainText = body.replace(/<[^>]*>/g, '').trim();
+  if (!plainText || plainText.toLowerCase() === 'signature') {
+    return '';
+  }
+
+  return `<div class="cm-signature"><br><div>--</div>${body}</div>`;
 }
 
 function clearCcBcc() {
