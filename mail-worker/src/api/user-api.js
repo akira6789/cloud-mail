@@ -14,6 +14,11 @@ app.put('/user/setPwd', async (c) => {
 	return c.json(result.ok());
 });
 
+app.put('/user/setName', async (c) => {
+	await userService.setName(c, await c.req.json());
+	return c.json(result.ok());
+});
+
 app.put('/user/setStatus', async (c) => {
 	await userService.setStatus(c, await c.req.json());
 	return c.json(result.ok());
@@ -53,5 +58,3 @@ app.delete('/user/deleteAccount', async (c) => {
 	await accountService.physicsDelete(c, c.req.query());
 	return c.json(result.ok());
 });
-
-
