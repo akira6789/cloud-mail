@@ -421,6 +421,9 @@ const vi = {
     signaturePlaceholder: 'Nhập chữ ký (hỗ trợ định dạng văn bản, chèn ảnh/logo)...',
     saveSignatureSuccess: 'Đã lưu chữ ký email',
     enableSignature: 'Bật chữ ký',
+    changeUserName: 'Đổi tên người dùng',
+    emptyUserNameMsg: 'Tên người dùng không được để trống',
+    userNotExist: 'Người dùng không tồn tại',
 }
 
 export default vi
