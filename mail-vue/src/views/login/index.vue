@@ -60,6 +60,8 @@
           </el-button>
         </div>
         <div v-show="show !== 'login'">
+          <el-input v-model="registerForm.name" type="text" :placeholder="$t('username')"
+                    autocomplete="off" @keyup.enter="submitRegister"/>
           <el-input :class="!hideLoginDomain ? 'email-input' : ''" v-model="registerForm.email" type="text" :placeholder="$t('emailAccount')"
                     autocomplete="off" @keyup.enter="submitRegister">
             <template #append v-if="!hideLoginDomain">
@@ -220,6 +222,7 @@ const form = reactive({
 const mySelect = ref()
 const suffix = ref('')
 const registerForm = reactive({
+  name: '',
   email: '',
   password: '',
   confirmPassword: '',
@@ -612,6 +615,7 @@ function submitRegister() {
   registerLoading.value = true
 
   const form = {
+    name: registerForm.name,
     email,
     password: registerForm.password,
     token: verifyToken,
@@ -620,6 +624,7 @@ function submitRegister() {
 
   register(form).then(({regVerifyOpen}) => {
     show.value = 'login'
+    registerForm.name = ''
     registerForm.email = ''
     registerForm.password = ''
     registerForm.confirmPassword = ''
