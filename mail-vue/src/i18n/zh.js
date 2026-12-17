@@ -422,5 +422,8 @@ const zh = {
     signaturePlaceholder: '输入签名内容（支持富文本格式、插入图片/Logo）...',
     saveSignatureSuccess: '邮件签名已保存',
     enableSignature: '启用自动签名',
+    changeUserName: '修改用户名',
+    emptyUserNameMsg: '用户名不能为空',
+    userNotExist: '用户不存在',
 }
 export default zh
