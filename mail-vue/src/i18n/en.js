@@ -422,6 +422,9 @@ const en = {
     signaturePlaceholder: 'Enter signature (supports rich text, images/logos)...',
     saveSignatureSuccess: 'Email signature saved',
     enableSignature: 'Enable auto-signature',
+    changeUserName: 'Change display name',
+    emptyUserNameMsg: 'Display name cannot be empty',
+    userNotExist: 'User does not exist',
 }
 
 export default en
