@@ -177,9 +177,11 @@ const userService = {
 			username: oauth.username,
 			trustLevel: oauth.trustLevel,
 			avatar: oauth.avatar,
-			name: oauth.name,
+			name: sql`COALESCE(${account.name}, ${oauth.name})`,
 			platform: oauth.platform
-		}).from(user).leftJoin(oauth, eq(oauth.userId, user.userId))
+		}).from(user)
+			.leftJoin(oauth, eq(oauth.userId, user.userId))
+			.leftJoin(account, eq(account.email, user.email))
 			.where(and(...conditions));
 
 
@@ -287,6 +289,23 @@ const userService = {
 		await c.env.kv.delete(KvConst.AUTH_INFO + userId);
 	},
 
+	async setName(c, params) {
+		const { userId, name } = params;
+		const cleanName = String(name || '').trim();
+		if (!cleanName) {
+			throw new BizError(t('emptyUserNameMsg'));
+		}
+		const userRow = await this.selectByIdIncludeDel(c, userId);
+		if (!userRow) {
+			throw new BizError(t('userNotExist'));
+		}
+		await orm(c)
+			.update(account)
+			.set({ name: cleanName })
+			.where(sql`${account.email} COLLATE NOCASE = ${userRow.email}`)
+			.run();
+	},
+
 	async setStatus(c, params) {
 
 		const { status, userId } = params;
@@ -386,7 +405,7 @@ const userService = {
 
 	async add(c, params) {
 
-		let { email, type, password } = params;
+		let { email, type, password, name } = params;
 
 		if (!c.env.domain.includes(emailUtils.getDomain(email))) {
 			throw new BizError(t('notEmailDomain'));
@@ -424,7 +443,9 @@ const userService = {
 
 		await userService.updateUserInfo(c, userId, true);
 
-		await accountService.insert(c, { userId: userId, email, type, name: emailUtils.getName(email) });
+		const displayName = (name && String(name).trim()) ? String(name).trim() : emailUtils.getName(email);
+
+		await accountService.insert(c, { userId: userId, email, type, name: displayName });
 	},
 
 	async resetDaySendCount(c) {
