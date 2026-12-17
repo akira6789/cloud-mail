@@ -52,7 +52,13 @@
           </el-select>
         </div>
       </div>
-      <div class="signature-editor-wrap">
+      <div class="setting-row">
+        <div>{{ $t('enableSignature') }}</div>
+        <div>
+          <el-switch v-model="signatureEnabled" />
+        </div>
+      </div>
+      <div class="signature-editor-wrap" v-show="signatureEnabled">
         <tiny-editor
             ref="sigEditorRef"
             editor-id="signature-editor"
@@ -132,6 +138,7 @@ const langSelect = ref(settingStore.lang)
 
 const myAccounts = ref([])
 const selectedAccountId = ref(null)
+const signatureEnabled = ref(false)
 const signatureHtml = ref('')
 const sigLoading = ref(false)
 const sigEditorRef = ref(null)
@@ -139,6 +146,18 @@ const sigEditorRef = ref(null)
 defineOptions({
   name: 'setting'
 })
+
+function parseSignaturePayload(raw) {
+  const str = String(raw || '')
+  if (str.startsWith('<!--sig:on-->')) {
+    return { enabled: true, html: str.slice('<!--sig:on-->'.length) }
+  }
+  if (str.startsWith('<!--sig:off-->')) {
+    return { enabled: false, html: str.slice('<!--sig:off-->'.length) }
+  }
+  const cleaned = str.trim().toLowerCase() === 'signature' ? '' : str
+  return { enabled: false, html: cleaned }
+}
 
 onMounted(async () => {
   try {
@@ -156,7 +175,9 @@ onMounted(async () => {
 
 function onSelectSignatureAccount(accId) {
   const target = myAccounts.value.find(item => item.accountId === accId)
-  signatureHtml.value = target?.signature || ''
+  const parsed = parseSignaturePayload(target?.signature)
+  signatureEnabled.value = parsed.enabled
+  signatureHtml.value = parsed.html
 }
 
 async function convertBlobImagesToBase64(html) {
@@ -187,12 +208,20 @@ async function saveSignature() {
   try {
     const rawHtml = sigEditorRef.value ? sigEditorRef.value.getContent() : signatureHtml.value
     const cleanHtml = await convertBlobImagesToBase64(rawHtml)
-    await accountSetSignature(selectedAccountId.value, cleanHtml)
+    const strippedText = cleanHtml.replace(/<[^>]*>/g, '').trim()
+
+    const finalBody = (!strippedText || strippedText.toLowerCase() === 'signature') ? '' : cleanHtml
+    const payload = finalBody
+      ? `${signatureEnabled.value ? '<!--sig:on-->' : '<!--sig:off-->'}${finalBody}`
+      : ''
+
+    await accountSetSignature(selectedAccountId.value, payload)
     const target = myAccounts.value.find(item => item.accountId === selectedAccountId.value)
-    if (target) target.signature = cleanHtml
+    if (target) target.signature = payload
     if (userStore.user?.account?.accountId === selectedAccountId.value) {
-      userStore.user.account.signature = cleanHtml
+      userStore.user.account.signature = payload
     }
+    signatureHtml.value = finalBody
     ElMessage({
       message: t('saveSignatureSuccess'),
       type: 'success',
