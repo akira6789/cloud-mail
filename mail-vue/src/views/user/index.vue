@@ -61,6 +61,11 @@
               </div>
             </template>
           </el-table-column>
+          <el-table-column v-if="nameShow" show-overflow-tooltip :label="$t('username')" min-width="140" prop="name">
+            <template #default="props">
+              <div class="email-row">{{ props.row.name || '-' }}</div>
+            </template>
+          </el-table-column>
           <el-table-column :formatter="formatterReceive" label-class-name="receive" column-key="receive"
                            :filtered-value="filteredValue" :filters="filters" :width="receiveWidth"
                            :label="$t('tabReceived')"
@@ -99,6 +104,7 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item @click="openSetPwd(props.row)" >{{ $t('chgPwd') }}</el-dropdown-item>
+                    <el-dropdown-item @click="openSetName(props.row)" >{{ $t('changeUserName') }}</el-dropdown-item>
                     <el-dropdown-item @click="openSetType(props.row)" >{{ $t('perm') }}</el-dropdown-item>
                     <template v-if="props.row.type !== 0">
                       <el-dropdown-item v-if="props.row.isDel !== 1" @click="setStatus(props.row)">
@@ -152,6 +158,15 @@
         </el-button>
       </div>
     </el-dialog>
+    <el-dialog class="dialog" v-model="setNameShow" :title="$t('changeUserName')" @closed="resetUserForm">
+      <div class="dialog-box">
+        <el-input v-model="userForm.name" type="text" :placeholder="$t('username')" autocomplete="off" @keyup.enter="updateName">
+        </el-input>
+        <el-button class="btn" type="primary" :loading="settingLoading" @click="updateName"
+        >{{ $t('save') }}
+        </el-button>
+      </div>
+    </el-dialog>
     <el-dialog class="dialog" v-model="setTypeShow" :title="$t('changePerm')" @closed="resetUserForm">
       <div class="dialog-box">
         <el-input disabled :model-value="$t('admin')" v-if="userForm.type === 0"/>
@@ -165,6 +180,7 @@
     </el-dialog>
     <el-dialog v-model="showAdd" :title="$t('addUser')" @closed="resetAddForm">
       <div class="container">
+        <el-input v-model="addForm.name" type="text" :placeholder="$t('username')" autocomplete="off" @keyup.enter="submit"/>
         <el-input v-model="addForm.email" type="text" :placeholder="$t('emailAccount')" autocomplete="off" @keyup.enter="submit">
           <template #append>
             <div @click.stop="openSelect">
@@ -229,7 +245,6 @@
         <el-pagination
             :disabled="accountLoading"
             background
-
             layout="prev, pager, next"
             :pager-count="3"
             :total="accountParams.total"
@@ -245,6 +260,9 @@
           <span v-if="userDetails.trustLevel != null">
             {{ $t('trustLevel') }}：<el-tag type="success">{{ userDetails.trustLevel }}</el-tag>
           </span>
+        </div>
+        <div>
+          <span class="details-item-title">{{ $t('username') }}:</span>{{ userDetails.name || '-' }}
         </div>
         <div v-if="!sendNumShow"><span
             class="details-item-title">{{ $t('tabSent') }}:</span>{{ userDetails.sendEmailCount }}
@@ -325,6 +343,14 @@
               </div>
             </template>
           </el-dropdown-item>
+          <el-dropdown-item @click="openSetName(rightClickUser)">
+            <template #default>
+              <div class="right-dropdown-item">
+                <icon icon="si:user-alt-2-line" width="20" height="20" />
+                <span>{{ t('changeUserName') }}</span>
+              </div>
+            </template>
+          </el-dropdown-item>
           <el-dropdown-item @click="openSetType(rightClickUser)">
             <template #default>
               <div class="right-dropdown-item">
@@ -382,6 +408,7 @@ import {
   userList,
   userDelete,
   userSetPwd,
+  userSetName,
   userSetStatus,
   userSetType,
   userAdd,
@@ -417,7 +444,6 @@ function oauthPlatform(row) {
   if (row?.platform && oauthPlatformMap[row.platform]) {
     return oauthPlatformMap[row.platform]
   }
-  // 旧数据可能只有 username、无 platform
   if (row?.username) return oauthPlatformMap.linuxdo
   return null
 }
@@ -427,6 +453,7 @@ const preserveExpanded = ref(false)
 const emailWidth = ref(230)
 const expandWidth = ref(40)
 const settingWidth = ref(null)
+const nameShow = ref(true)
 const sendNumShow = ref(true)
 const accountNumShow = ref(true)
 const createTimeShow = ref(true)
@@ -462,6 +489,7 @@ const triggerRef = ref({
 const domainList = settingStore.domainList
 
 const addForm = reactive({
+  name: '',
   email: '',
   suffix: settingStore.domainList[0],
   password: '',
@@ -478,6 +506,7 @@ const params = reactive({
 let chooseUser = {}
 const userForm = reactive({
   password: null,
+  name: '',
   type: -1,
   userId: 0,
 })
@@ -487,6 +516,7 @@ const accountShow = ref(false)
 const addLoading = ref(false);
 const setTypeShow = ref(false)
 const setPwdShow = ref(false)
+const setNameShow = ref(false)
 const pagerCount = ref(10)
 const settingLoading = ref(false)
 const tableLoading = ref(true)
@@ -706,6 +736,7 @@ const openSelect = () => {
 }
 
 function resetAddForm() {
+  addForm.name = ''
   addForm.email = ''
   addForm.password = ''
 }
@@ -882,13 +913,6 @@ function restore(user) {
     cancelButtonText: t('cancel'),
     message: () => h('div', [
       h('div', {class: 'mb-2'}, t('restoreConfirm', {msg: user.email}))
-      // h(ElRadioGroup, {
-      //   modelValue: type.value,
-      //   'onUpdate:modelValue': (val) => (type.value = val),
-      // }, [
-      //   h(ElRadio, {label: 'option1', value: 0}, t('normalRestore')),
-      //   h(ElRadio, {label: 'option2', value: 1}, t('allRestore')),
-      // ])
     ]),
     type: 'warning'
   }).then(() => {
@@ -939,6 +963,7 @@ function setType() {
 
 function resetUserForm() {
   userForm.password = null
+  userForm.name = ''
   userForm.userId = 0
 }
 
@@ -972,6 +997,39 @@ function updatePwd() {
   settingLoading.value = true
   userSetPwd({password: userForm.password, userId: userForm.userId}).then(() => {
     setPwdShow.value = false
+    ElMessage({
+      message: t('saveSuccessMsg'),
+      type: "success",
+      plain: true
+    })
+  }).finally(() => {
+    settingLoading.value = false
+  })
+}
+
+function openSetName(user) {
+  chooseUser = user
+  userForm.userId = user.userId
+  userForm.name = user.name || ''
+  setNameShow.value = true
+}
+
+function updateName() {
+  if (settingLoading.value) return
+  const cleanName = String(userForm.name || '').trim()
+  if (!cleanName) {
+    ElMessage({
+      message: t('emptyUserNameMsg'),
+      type: 'error',
+      plain: true,
+    })
+    return
+  }
+
+  settingLoading.value = true
+  userSetName({name: cleanName, userId: userForm.userId}).then(() => {
+    chooseUser.name = cleanName
+    setNameShow.value = false
     ElMessage({
       message: t('saveSuccessMsg'),
       type: "success",
@@ -1052,6 +1110,7 @@ adjustWidth()
 function adjustWidth() {
   const width = window.innerWidth
   statusShow.value = width > 1090
+  nameShow.value = width > 560
   createTimeShow.value = width > 1367
   accountNumShow.value = width > 650
   sendNumShow.value = width > 685
