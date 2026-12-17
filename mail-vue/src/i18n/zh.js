@@ -421,5 +421,6 @@ const zh = {
     selectEmailAccount: '选择邮箱地址',
     signaturePlaceholder: '输入签名内容（支持富文本格式、插入图片/Logo）...',
     saveSignatureSuccess: '邮件签名已保存',
+    enableSignature: '启用自动签名',
 }
 export default zh
