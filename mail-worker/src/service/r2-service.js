@@ -7,15 +7,15 @@ const r2Service = {
 
 	async storageType(c) {
 
+		if (c.env.r2) {
+			return 'R2';
+		}
+
 		const setting = await settingService.query(c);
 		const { bucket, endpoint, s3AccessKey, s3SecretKey } = setting;
 
 		if (!!(bucket && endpoint && s3AccessKey && s3SecretKey)) {
 			return 'S3';
-		}
-
-		if (c.env.r2) {
-			return 'R2';
 		}
 
 		return 'KV';
