@@ -378,6 +378,7 @@ const vi = {
     details: 'Chi tiết',
     userDetails: 'Chi tiết người dùng',
     markAsRead: 'Đánh dấu đã đọc',
+    markAsUnread: 'Đánh dấu chưa đọc',
     star: 'Gắn dấu sao',
     setRole: 'Đặt vai trò',
     adminDeleteUser: 'Xóa người dùng',
