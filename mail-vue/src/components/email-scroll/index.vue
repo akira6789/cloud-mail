@@ -24,6 +24,9 @@
       </div>
 
       <div class="header-right">
+        <span v-if="type === 'trash' && !loading && settingStore.settings.trashCleanDays > 0" class="trash-cleanup-hint" :class="{ 'has-selection': checkedEmailCount }">
+          {{ t('trashCleanupHint', { days: settingStore.settings.trashCleanDays }, settingStore.settings.trashCleanDays) }}
+        </span>
         <span class="email-count" v-if="total">{{ $t('emailCount', {total: total}) }}</span>
         <Icon v-if="showAccountIcon" class="more-icon icon" width="16" height="16" icon="akar-icons:dot-grid-fill"
               @click="changeAccountShow"/>
@@ -909,7 +912,10 @@ function getEmailList(refresh = false) {
       emailList.length = 0
     }
 
-    latestEmail.value = data.latestEmail
+    if (!emailId) {
+      latestEmail.value = data.latestEmail
+      total.value = data.total
+    }
 
     handleList(list);
     emailList.push(...list);
@@ -918,7 +924,6 @@ function getEmailList(refresh = false) {
     noLoading.value = data.list.length < queryParam.size;
     followLoading.value = data.list.length >= queryParam.size;
 
-    total.value = data.total;
     return true;
   }).finally(() => {
     loading.value = false
@@ -1416,6 +1421,20 @@ function renderHighlight(value) {
     height: 100%;
     color: var(--el-text-color-primary);;
 
+.trash-cleanup-hint {
+      margin: 6px 15px 0 0;
+
+      @media (width < 390px) {
+        &.has-selection {
+          display: none;
+        }
+      }
+
+      @media (min-width: 1367px) {
+        margin-right: 20px;
+      }
+    }
+  
     .email-count {
       white-space: nowrap;
       margin-top: 6px;
