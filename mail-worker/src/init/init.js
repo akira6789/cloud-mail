@@ -16,7 +16,71 @@ const dbInit = {
 		await this.v3_4DB(c);
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
+		await this.v3_7DB(c);
 		await userService.initAdmin(c);
+	},
+
+	// 3.7 记录邮件移入回收站的时间，并初始化文件夹、回收站清理和文件夹权限。
+	async v3_7DB(c) {
+		const db = c.env.db;
+		try {
+			await db.batch([
+				db.prepare('ALTER TABLE email ADD COLUMN trash_time TEXT'),
+				db.prepare('ALTER TABLE email ADD COLUMN folder_id INTEGER NOT NULL DEFAULT 0'),
+				db.prepare('ALTER TABLE setting ADD COLUMN trash_clean_days INTEGER NOT NULL DEFAULT 30'),
+				db.prepare('ALTER TABLE role ADD COLUMN folder_count INTEGER NOT NULL DEFAULT 5'),
+				db.prepare(`CREATE TABLE IF NOT EXISTS folder (
+					folder_id INTEGER PRIMARY KEY AUTOINCREMENT,
+					user_id INTEGER NOT NULL,
+					name TEXT NOT NULL,
+					sort INTEGER NOT NULL DEFAULT 0,
+					create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+				)`),
+				db.prepare('CREATE INDEX IF NOT EXISTS idx_folder_user_sort ON folder(user_id, sort, folder_id)'),
+				db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_folder_user_name ON folder(user_id, name COLLATE NOCASE)'),
+				db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_folder
+					ON email(user_id, folder_id, is_del, email_id, account_id) WHERE folder_id > 0`),
+				// 前四列支持按用户和状态分页，account_id 用于统计时关联有效邮箱。
+				db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_trash_created
+					ON email(user_id, is_del, create_time, email_id, account_id)
+					WHERE is_del = 2`),
+				db.prepare('CREATE INDEX IF NOT EXISTS idx_email_trash_expiry ON email(is_del, trash_time) WHERE trash_time IS NOT NULL'),
+				// 默认角色的授权在首次初始化时写入，升级时保留已有角色的权限。
+				db.prepare(`INSERT OR IGNORE INTO perm (perm_id, name, perm_key, pid, type, sort) VALUES
+					(37, '文件夹', NULL, 0, 0, 1.1),
+					(38, '文件夹添加', 'folder:add', 37, 2, 0)`),
+				// 旧发件一次回填已读状态和地址，保留已有地址及原始收件人数组。
+				db.prepare(`UPDATE email SET
+					unread = 1,
+					sender_email = COALESCE(NULLIF(sender_email, ''), send_email, ''),
+					to_email = COALESCE(NULLIF(to_email, ''), (
+						SELECT group_concat(NULLIF(trim(CASE r.type
+							WHEN 'object' THEN json_extract(r.value, '$.address')
+							WHEN 'text' THEN r.value END), ''), ', ')
+						FROM json_each(CASE WHEN json_valid(email.recipient) THEN email.recipient ELSE '[]' END) AS r
+						WHERE typeof(r.key) = 'integer'
+					), '')
+					WHERE type = 1 AND (unread = 0 OR sender_email = '' OR to_email = '')`)
+			]);
+		} catch (error) {
+			console.warn(`3.7 migration skipped: ${error.message}`);
+		}
+
+		try {
+			await db.batch([
+				db.prepare('ALTER TABLE email ADD COLUMN summary TEXT DEFAULT NULL'),
+				db.prepare('DROP INDEX IF EXISTS idx_email_name_nocase'),
+				db.prepare('DROP INDEX IF EXISTS idx_email_subject_nocase'),
+				db.prepare(`CREATE TABLE IF NOT EXISTS cache (
+					key TEXT PRIMARY KEY NOT NULL,
+					value TEXT NOT NULL,
+					expire_time INTEGER
+				)`),
+				db.prepare('CREATE INDEX IF NOT EXISTS idx_cache_expire_time ON cache(expire_time)')
+			]);
+		} catch (error) {
+			console.warn(`3.7 summary and cache migration skipped: ${error.message}`);
+		}
 	},
 
 	async v3_6DB(c) {
@@ -98,8 +162,6 @@ const dbInit = {
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_list_account ON email(user_id, account_id, type, is_del, email_id)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_star_user_email ON star(user_id, email_id)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_star_email_user ON star(email_id, user_id)`),
-				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_name_nocase ON email(name COLLATE NOCASE)`),
-				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_subject_nocase ON email(subject COLLATE NOCASE)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_to_email_nocase ON email(to_email COLLATE NOCASE)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_send_email_nocase ON email(send_email COLLATE NOCASE)`),
 				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_email_noone_id ON email(email_id) WHERE status = 7`),
@@ -406,7 +468,7 @@ const dbInit = {
 						description TEXT,
 						user_id INTEGER,
 						is_default INTEGER DEFAULT 0,
-						send_count INTEGER,
+						send_count INTEGER DEFAULT 0,
 						send_type TEXT NOT NULL DEFAULT 'count',
 						account_count INTEGER,
 						avail_domain TEXT NOT NULL DEFAULT '',
@@ -503,7 +565,7 @@ const dbInit = {
 				c.env.db.prepare(`
 					WITH default_permissions(id, perm_id) AS (
 						VALUES (100, 2), (101, 21), (102, 22), (103, 23), (104, 24),
-						       (105, 4), (106, 5), (107, 1), (108, 3)
+						       (105, 4), (106, 5), (107, 1), (108, 37), (109, 38)
 					)
 					INSERT INTO role_perm (id, role_id, perm_id)
 					SELECT id, 1, perm_id FROM default_permissions
@@ -514,7 +576,7 @@ const dbInit = {
 					INSERT INTO role (
 						role_id, name, key, create_time, sort, description, user_id, is_default, send_count, send_type, account_count, avail_domain, ban_email, ban_email_type
 					)
-					SELECT 1, '普通用户', NULL, '0000-00-00 00:00:00', 0, '只有普通使用权限', 0, 1, NULL, 'ban', 10, '', '', 0
+					SELECT 1, '普通用户', NULL, '0000-00-00 00:00:00', 0, '只有普通使用权限', 0, 1, 0, 'count', 10, '', '', 0
 					WHERE NOT EXISTS (SELECT 1 FROM role)
 				`)
 			]);
