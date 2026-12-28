@@ -7,8 +7,13 @@
             <Icon icon="hugeicons:quill-write-01" width="28" height="28"/>
           </span>
           <span class="sender">{{ $t('sender') }}:</span>
-          <span class="sender-name">{{ form.name }}</span>
-          <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
+          <SenderPicker v-if="canDelegate" class="sender-picker" :account-id="form.accountId"
+                        :email="form.sendEmail" :name="form.name" :disabled="switching" @select="changeSender"/>
+          <template v-else>
+            <span class="sender-name">{{ form.name }}</span>
+            <span class="send-email">&lt;{{ form.sendEmail }}&gt;</span>
+          </template>
+          <small v-if="delegated" class="delegate-warning" role="status">{{ t('saWarning', {email: form.sendEmail}) }}</small>
         </div>
         <div @click="close" style="cursor: pointer;">
           <Icon icon="material-symbols-light:close-rounded" width="22" height="22"/>
@@ -168,7 +173,10 @@ import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} fro
 import {Icon} from "@iconify/vue";
 import {useUserStore} from "@/store/user.js";
 import {emailSend} from "@/request/email.js";
-import {accountList} from "@/request/account.js";
+import DOMPurify from 'dompurify'
+import SenderPicker from '@/akira/send-as/SenderPicker.vue'
+import {senders} from '@/akira/send-as/api.js'
+import {hasPerm} from '@/perm/perm.js'
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -231,6 +239,7 @@ const form = reactive({
   ccEmail: [],
   bccEmail: [],
   accountId: -1,
+  fromAllMail: false,
   name: '',
   subject: '',
   content: '',
@@ -277,43 +286,57 @@ function syncSenderAccount() {
   }
 }
 
-async function resolveCurrentSignatureHtml() {
-  syncSenderAccount();
-  let sig = '';
+const canDelegate = computed(() => hasPerm('email:send-as') && userStore.canSendEmail)
+const delegated = ref(false)
+const switching = ref(false)
+let revision = 0
 
-  if (accountStore.currentAccount?.accountId === form.accountId && typeof accountStore.currentAccount?.signature === 'string') {
-    sig = accountStore.currentAccount.signature;
-  } else if (userStore.user?.account?.accountId === form.accountId && typeof userStore.user?.account?.signature === 'string') {
-    sig = userStore.user.account.signature;
-  } else {
-    try {
-      const list = await accountList(0, 30, 9999999999);
-      const found = Array.isArray(list) ? list.find(item => item.accountId === form.accountId) : null;
-      sig = found?.signature || '';
-      if (accountStore.currentAccount?.accountId === form.accountId) {
-        accountStore.currentAccount.signature = sig;
-      }
-      if (userStore.user?.account?.accountId === form.accountId) {
-        userStore.user.account.signature = sig;
-      }
-    } catch (e) {
-      sig = '';
+function signatureHtml(sig) {
+  const raw = String(sig || '')
+  if (!raw.startsWith('<!--sig:on-->')) return ''
+  const body = DOMPurify.sanitize(raw.slice('<!--sig:on-->'.length).trim(), {ALLOW_DATA_ATTR: false})
+  const plain = body.replace(/<[^>]*>/g, '').trim()
+  if (!plain || plain.toLowerCase() === 'signature') return ''
+  return `<div class="cm-signature" data-akira-current="1"><br><div>--</div>${body}</div>`
+}
+
+function setSender(row) {
+  form.accountId = row.accountId
+  form.sendEmail = row.email
+  form.name = row.name || row.email.split('@')[0]
+  delegated.value = !!row.delegated
+}
+
+async function changeSender(id) {
+  const ticket = ++revision
+  switching.value = true
+  try {
+    const [row] = await senders({id})
+    if (ticket !== revision) return
+    if (!row) return ElMessage.warning(t('saDenied'))
+    editor.value.replaceSignature(signatureHtml(row.signature))
+    setSender(row)
+  } finally {
+    if (ticket === revision) switching.value = false
+  }
+}
+
+async function resolveCurrentSignatureHtml(source) {
+  syncSenderAccount()
+  delegated.value = false
+  if (form.fromAllMail && source) {
+    const [row] = source.accountId ? await senders({id: source.accountId}) : []
+    if (row) {
+      setSender(row)
+      return signatureHtml(row.signature)
     }
+    ElMessage.warning(t('saFallback'))
   }
-
-  const raw = String(sig || '');
-  // Chỉ chèn khi người dùng đã chủ động bật công tắc chữ ký
-  if (!raw.startsWith('<!--sig:on-->')) {
-    return '';
-  }
-
-  const body = raw.slice('<!--sig:on-->'.length).trim();
-  const plainText = body.replace(/<[^>]*>/g, '').trim();
-  if (!plainText || plainText.toLowerCase() === 'signature') {
-    return '';
-  }
-
-  return `<div class="cm-signature"><br><div>--</div>${body}</div>`;
+  const current = accountStore.currentAccount
+  const own = current?.accountId === form.accountId ? current : userStore.user.account
+  if (typeof own?.signature === 'string') return signatureHtml(own.signature)
+  const [row] = await senders({id: form.accountId})
+  return signatureHtml(row?.signature)
 }
 
 function clearCcBcc() {
@@ -517,6 +540,7 @@ function notifySendFailure({code, message}) {
 }
 
 async function sendEmail() {
+  if (switching.value) return
   if (!userStore.canSendEmail) {
     notifySendFailure({code: 403, message: t('noSendPermission')})
     return
@@ -561,6 +585,12 @@ async function sendEmail() {
     return
   }
 
+  if (delegated.value) {
+    try {
+      await ElMessageBox.confirm(t('saConfirm', { email: form.sendEmail }), t('saTitle'), {type: 'warning'})
+    } catch { return }
+  }
+
   percentMessage = ElMessage({
     message: () => h(sendPercent, {value: percent.value, desc: t('sending')}),
     dangerouslyUseHTMLString: true,
@@ -578,7 +608,7 @@ async function sendEmail() {
   }).then(result => {
     const emailList = Array.isArray(result) ? result : result.emails
     const email = emailList[0]
-    emailList.forEach(item => {
+    if (!delegated.value) emailList.forEach(item => {
       emailStore.sendScroll?.addItem(item)
     })
 
@@ -647,6 +677,10 @@ function addRecipientRecord() {
 }
 
 function resetForm() {
+  revision++
+  switching.value = false
+  delegated.value = false
+  form.fromAllMail = false
   form.receiveEmail = []
   form.ccEmail = []
   form.bccEmail = []
@@ -678,19 +712,21 @@ function focusChange() {
   hideEmptyCcBcc()
 }
 
-async function openForward(email) {
-  resetForm();
+async function openForward(email, fromAll = false) {
+  resetForm()
+  form.fromAllMail = fromAll
+  form.emailId = email.emailId
 
   email.subject = email.subject || ''
 
   form.subject = email.subject
   form.sendType = 'forward'
 
-  const sigHtml = await resolveCurrentSignatureHtml()
+  const sigHtml = await resolveCurrentSignatureHtml(email)
   defValue.value = ''
 
   setTimeout(() => {
-    defValue.value = `<div><br></div>${sigHtml}${quotedBody(email)}`
+    defValue.value = `<div><br></div>${sigHtml}<div data-akira-quote="1">${quotedBody(email)}</div>`
     open(true)
 
     nextTick(() => {
@@ -703,9 +739,9 @@ async function openForward(email) {
   });
 }
 
-async function openReply(email) {
-
-  resetForm();
+async function openReply(email, fromAll = false) {
+  resetForm()
+  form.fromAllMail = fromAll
 
   email.subject = email.subject || ''
 
@@ -718,14 +754,14 @@ async function openReply(email) {
   form.sendType = 'reply'
   form.emailId = email.emailId
 
-  const sigHtml = await resolveCurrentSignatureHtml()
+  const sigHtml = await resolveCurrentSignatureHtml(email)
   defValue.value = ''
 
   setTimeout(() => {
     defValue.value = `
     <div><br></div>
     ${sigHtml}
-    <div>
+    <div data-akira-quote="1">
     <br>
         ${formatDetailDate(email.createTime)} ${escapeEmailText(email.name)} &lt;${escapeEmailText(email.sendEmail)}&gt; ${t('wrote')}:
     </div>
@@ -755,8 +791,8 @@ function quotedBody(email) {
 }
 
 async function open(preserveContent = false) {
-  syncSenderAccount();
   if (!preserveContent) {
+    form.fromAllMail = false
     const sigHtml = await resolveCurrentSignatureHtml();
     defValue.value = '';
     setTimeout(() => {
@@ -770,8 +806,12 @@ async function open(preserveContent = false) {
   editor.value.focus()
 }
 
-function openDraft(draft) {
+async function openDraft(draft) {
+  const [row] = await senders({id: draft.accountId})
+  if (!row) return ElMessage.warning(t('saDenied'))
+  form.fromAllMail = false
   Object.assign(form, {...draft, manyType: draft.manyType || 'together'})
+  setSender(row)
   form.ccEmail = draft.ccEmail || []
   form.bccEmail = draft.bccEmail || []
   if (form.manyType === 'divide') {
@@ -913,7 +953,10 @@ function close() {
     .title {
       display: flex;
       justify-content: space-between;
+      .sender-picker { width: min(410px, 55vw); margin-left: 8px; }
+      .delegate-warning { grid-column: 1 / -1; color: var(--el-color-warning); overflow-wrap: anywhere; }
       .title-left {
+        min-width: 0;
         align-items: center;
         display: grid;
         grid-template-columns: auto auto auto 1fr;

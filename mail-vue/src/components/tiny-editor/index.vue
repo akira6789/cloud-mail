@@ -12,7 +12,24 @@ import {useI18n} from 'vue-i18n'
 import {useUiStore} from '@/store/ui.js'
 import {useSettingStore} from '@/store/setting.js'
 
+// Replace only the signature inserted by this composer, never one in quoted mail.
+function replaceSignature(html) {
+  const ed = editor.value
+  const body = ed.getBody()
+  ed.undoManager.transact(() => {
+    const current = body.querySelector(':scope > .cm-signature[data-akira-current]')
+    if (current) current.outerHTML = html
+    else if (html) {
+      const quote = body.querySelector(':scope > [data-akira-quote]')
+      if (quote) quote.insertAdjacentHTML('beforebegin', html)
+      else body.insertAdjacentHTML('beforeend', html)
+    }
+  })
+  ed.dispatch('change')
+}
+
 defineExpose({
+  replaceSignature,
   clearEditor,
   focus,
   getContent

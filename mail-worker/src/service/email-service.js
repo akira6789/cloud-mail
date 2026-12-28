@@ -1,3 +1,5 @@
+import { deliveryIdentity } from '../akira/send-as/policy.js';
+import { allowedSenders, checkSource, deny } from '../akira/send-as/service.js';
 import { chunked, expand, normalize, recipientError } from '../akira/group/group-service.js';
 import { accountLookup } from '../akira/group/group-store.js';
 import { deliver } from '../akira/group/group-delivery.js';
@@ -461,6 +463,7 @@ const emailService = {
 		}
 
 		const userRow = await userService.selectById(c, userId);
+		if (!userRow || userRow.status !== 0) deny();
 		const roleRow = await roleService.selectById(c, userRow.type);
 
 		// 分开发送不带抄送和密送。
@@ -500,7 +503,7 @@ const emailService = {
 				if (roleRow.sendType === 'count') throw new BizError(t('totalSendLimit'), 403);
 			}
 
-			if (userRow.sendCount + quotaCount > roleRow.sendCount) {
+			if (Number(userRow.sendCount) + quotaCount > roleRow.sendCount) {
 				if (roleRow.sendType === 'day') throw new BizError(t('daySendLack'), 403);
 				if (roleRow.sendType === 'count') throw new BizError(t('totalSendLack'), 403);
 			}
@@ -513,8 +516,11 @@ const emailService = {
 			throw new BizError(t('senderAccountNotExist'));
 		}
 
-		if (accountRow.userId !== userId) {
-			throw new BizError(t('sendEmailNotCurUser'));
+		const delegated = accountRow.userId !== userId;
+		if (delegated) {
+			const [sender] = await allowedSenders(c, userRow, { id: accountRow.accountId });
+			if (!sender || sender.userId !== accountRow.userId || sender.email !== accountRow.email) deny();
+			name = accountRow.name || emailUtils.getName(accountRow.email);
 		}
 
 		if (c.env.admin !== userRow.email) {
@@ -544,9 +550,10 @@ const emailService = {
 		};
 
 		//如果是回复邮件
-		if (sendType === 'reply') {
-
-			emailRow = await this.selectById(c, emailId);
+		if (sendType === 'reply' || (sendType === 'forward' && (emailId || params.fromAllMail))) {
+			const source = await this.selectById(c, emailId);
+			await checkSource(c, userRow, params, source);
+			if (sendType === 'reply') emailRow = source;
 
 			if (!emailRow) {
 				throw new BizError(t('notExistEmailReply'));
@@ -586,8 +593,7 @@ const emailService = {
 		const context = {
 			separate, allInternal, useCloudflareEmail, resendToken, sendParams,
 			saveParams: {
-				accountId, userId, name, subject, text, html,
-				sendEmail: accountRow.email,
+				...deliveryIdentity(userId, accountRow), name, subject, text, html,
 				ccEmail, bccEmail,
 				messageId: emailRow.messageId,
 				sendType, useCloudflareEmail, roleRow, r2Domain,
@@ -741,11 +747,14 @@ const emailService = {
 		}
 		const deliveredCount = receiveEmail.length + ccEmail.length + bccEmail.length;
 		if (roleRow.sendCount && roleRow.sendType !== 'internal') {
-			await userService.incrUserSendCount(c, deliveredCount, userId);
+			await userService.incrUserSendCount(c, deliveredCount, params.actorId ?? userId);
 		}
 
 		const files = await attService.prepareSendAttachments(attachments ?? []);
 		const emailResult = await this.insertEmailWithAttachments(c, emailData, [...imageDataList, ...files]);
+		if (params.actorId && params.actorId !== userId) {
+			console.info({ operation: 'sendAs.saved', actorId: params.actorId, accountId, emailId: emailResult.emailId });
+		}
 		await attService.uploadSentAttachments(c, imageDataList, files);
 
 		const dateStr = dayjs().format('YYYY-MM-DD');

@@ -1,4 +1,20 @@
 const vi = {
+    "saTitle": "Gửi thay mặt (Send As)",
+    "saScope": {
+        "off": "Tắt",
+        "accounts": "Tài khoản được chọn",
+        "domain": "Theo tên miền",
+        "all": "Tất cả tài khoản thành viên"
+    },
+    "saSearch": "Tìm địa chỉ email",
+    "saHelp": "Cần quyền gửi thư. Áp dụng hạn mức của người thao tác. Không bao gồm Super Admin.",
+    "saReply": "Trả lời từ All Mail",
+    "saForward": "Chuyển tiếp từ All Mail",
+    "saRead": "Cần cả quyền xem tất cả thư và quyền gửi thư.",
+    "saWarning": "Đang gửi thay {email}",
+    "saConfirm": "Gửi bằng {email} và lưu vào mục Đã gửi của tài khoản này?",
+    "saFallback": "Bạn không thể dùng hộp thư gốc. Hãy kiểm tra lại địa chỉ gửi.",
+    "saDenied": "Địa chỉ này không còn khả dụng. Hãy chọn lại người gửi.",
     "inbox": "Hộp thư đến",
     "compose": "Soạn thư",
     "drafts": "Thư nháp",

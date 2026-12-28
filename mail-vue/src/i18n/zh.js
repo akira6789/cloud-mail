@@ -1,4 +1,20 @@
 const zh = {
+    "saTitle": "代发邮件",
+    "saScope": {
+        "off": "关闭",
+        "accounts": "指定账号",
+        "domain": "按域名",
+        "all": "全部成员账号"
+    },
+    "saSearch": "搜索邮箱地址",
+    "saHelp": "需要发件权限，占用操作人的额度，不含管理员。",
+    "saReply": "全部邮件中回复",
+    "saForward": "全部邮件中转发",
+    "saRead": "需同时具备查看全部邮件和发件权限。",
+    "saWarning": "正在代发 {email}",
+    "saConfirm": "使用 {email} 发送并保存到该账号的已发送文件夹？",
+    "saFallback": "无法使用原邮箱，请检查发件地址。",
+    "saDenied": "该地址不可用，请重新选择发件人。",
     "inbox": "收件箱",
     "folders": "文件夹",
     "folderName": "文件夹名称",

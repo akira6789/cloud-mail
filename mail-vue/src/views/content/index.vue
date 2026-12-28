@@ -16,10 +16,10 @@
       <ActionTip v-if="emailStore.contentData.showUnread && !admin && email.type === 0" :label="t('markAsUnread')">
         <Icon class="icon" icon="fluent:mail-unread-20-regular" width="20" height="20" @click="handleUnread"/>
       </ActionTip>
-      <ActionTip v-if="emailStore.contentData.showReply" :label="t('reply')">
+      <ActionTip v-if="canAct('reply')" :label="t('reply')">
         <Icon class="icon" @click="openReply" icon="fluent-mdl2:reply" width="19" height="19" />
       </ActionTip>
-      <ActionTip v-if="emailStore.contentData.showReply" :label="t('forward')">
+      <ActionTip v-if="canAct('forward')" :label="t('forward')">
         <Icon class="icon" @click="openForward" icon="iconoir:arrow-up-right" width="20" height="20" />
       </ActionTip>
       <folder-menu v-if="canMove" :folders="emailStore.folders" :current-id="email.folderId"
@@ -258,14 +258,20 @@ function handleKeyDown(event) {
   handleBack();
 }
 
+const viewer = useUserStore()
+function canAct(action) {
+  if (!admin) return emailStore.contentData.showReply
+  return viewer.canSendEmail && hasPerm('all-email:query') && hasPerm('all-email:' + action)
+}
+
 function openReply() {
   if (!detail.value) return
-  uiStore.writerRef.openReply(email.value)
+  uiStore.writerRef.openReply(email.value, admin)
 }
 
 function openForward() {
   if (!detail.value) return
-  uiStore.writerRef.openForward(email.value)
+  uiStore.writerRef.openForward(email.value, admin)
 }
 
 function toMessage(message) {

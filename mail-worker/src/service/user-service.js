@@ -1,3 +1,5 @@
+import { readPolicy } from '../akira/send-as/service.js';
+import { policyKeys } from '../akira/send-as/policy.js';
 import cache from '../infra/cache';
 import BizError from '../error/biz-error';
 import accountService from './account-service';
@@ -58,7 +60,7 @@ const userService = {
 		return {
 			...info,
 			name: info.account.name,
-			permKeys: isAdmin ? ['*'] : perms.map(perm => perm.permKey),
+			permKeys: isAdmin ? ['*'] : [...perms.map(perm => perm.permKey), ...policyKeys(await readPolicy(c, info.type))],
 			role: isAdmin ? constant.ADMIN_ROLE : info.role,
 			type: isAdmin ? 0 : info.type
 		};

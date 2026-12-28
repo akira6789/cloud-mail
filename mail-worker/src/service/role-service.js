@@ -1,3 +1,4 @@
+import { checkedPolicy, policyWrite, attachPolicies, grants } from '../akira/send-as/service.js';
 import role from '../entity/role';
 import orm from '../entity/orm';
 import { eq, asc, inArray, and, exists, or, sql } from 'drizzle-orm';
@@ -22,7 +23,9 @@ const roleService = {
 	async add(c, params, userId) {
 		validateFolderCount(params.folderCount);
 
-		let { name, permIds, banEmail, availDomain } = params;
+		const { name, permIds, sendAs, roleId: ignored, ...fields } = params;
+		const policy = await checkedPolicy(c, sendAs);
+		let { banEmail, availDomain } = fields;
 
 		if (!name) {
 			throw new BizError(t('emptyRoleName'));
@@ -40,7 +43,14 @@ const roleService = {
 
 		availDomain = availDomain.join(',');
 
-		roleRow = await orm(c).insert(role).values({...params, banEmail, availDomain, userId}).returning().get();
+		const db = orm(c);
+		const insert = db.insert(role).values({...fields, name, banEmail, availDomain, userId}).returning();
+		if (policy) {
+			const [[created]] = await db.batch([insert, policyWrite(db, sql`last_insert_rowid()`, policy)]);
+			roleRow = created;
+		} else {
+			roleRow = await insert.get();
+		}
 
 		if (permIds.length === 0) {
 			return;
@@ -66,13 +76,15 @@ const roleService = {
 			role.permIds = permList.filter(perm => perm.roleId === role.roleId).map(perm => perm.permId);
 		});
 
+		await attachPolicies(c, roleList);
 		return roleList;
 	},
 
 	async setRole(c, params) {
 		validateFolderCount(params.folderCount);
 
-		const { name, permIds, roleId, banEmail, availDomain, isDefault, ...fields } = params;
+		const { name, permIds, roleId, banEmail, availDomain, isDefault, sendAs, ...fields } = params;
+		const policy = await checkedPolicy(c, sendAs);
 		if (!name) throw new BizError(t('emptyRoleName'));
 		if (banEmail.some(item => item !== '*' && !verifyUtils.isEmail(item) && !verifyUtils.isDomain(item))) {
 			throw new BizError(t('notEmail'));
@@ -98,6 +110,7 @@ const roleService = {
 			statements.push(db.insert(rolePerm).select(permissions));
 		}
 
+		if (policy) statements.push(policyWrite(db, roleId, policy));
 		const [updated] = await db.batch(statements);
 		if (!updated.length) throw new BizError(t('roleNotExist'));
 	},
@@ -116,6 +129,7 @@ const roleService = {
 			db.update(user).set({ type: sql`${defaultRole}` }).where(and(eq(user.type, roleId), canDelete)),
 			db.delete(regKey).where(and(eq(regKey.roleId, roleId), canDelete)),
 			db.delete(rolePerm).where(and(eq(rolePerm.roleId, roleId), canDelete)),
+			db.delete(grants).where(and(eq(grants.roleId, roleId), canDelete)),
 			db.delete(role).where(removable).returning({ id: role.roleId })
 		]);
 

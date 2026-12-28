@@ -33,7 +33,7 @@ async function legacy(c) {
  await c.env.db.prepare('ALTER TABLE email DROP COLUMN summary').run();
 }
 function verify(sqlite) {
- for (const [table,fields] of Object.entries({setting:['group_config','trash_clean_days'], account:['signature'], email:['trash_time','folder_id','summary'], role:['folder_count'], folder:['folder_id','user_id'], cache:['key','value']})) {
+ for (const [table,fields] of Object.entries({akira_send_as_permission:['role_id','policy'], setting:['group_config','trash_clean_days'], account:['signature'], email:['trash_time','folder_id','summary'], role:['folder_count'], folder:['folder_id','user_id'], cache:['key','value']})) {
   for (const field of fields) assert.ok(cols(sqlite,table).includes(field),`${table}.${field}`);
  }
 }
@@ -41,7 +41,7 @@ test('fresh schema includes upstream and fork columns, repeat migration is safe'
  const {sqlite,c}=database();
  await dbInit.init(c); verify(sqlite);
  await dbInit.init(c); verify(sqlite);
- assert.equal(AKIRA_DB_VERSION,2);
+ assert.equal(AKIRA_DB_VERSION,3);
 });
 test('upgrade from existing fork preserves group configuration, signature and users',async()=>{
  const {sqlite,c}=database(); await legacy(c); await akiraDbInit.init(c);
