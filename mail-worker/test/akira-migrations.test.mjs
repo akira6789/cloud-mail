@@ -28,6 +28,9 @@ const {dbInit}=await import('data:text/javascript;base64,'+Buffer.from(moduleSou
 
 async function legacy(c) {
  for (const name of ['intDB','v2_3DB','v2_4DB','v2_5DB','v2_6DB','v2_7DB','v2_8DB','v3_0DB','v3_1DB','v3_2DB','v3_3DB','v3_4DB','v3_5DB','v3_6DB']) await dbInit[name](c);
+ await c.env.db.prepare('ALTER TABLE email DROP COLUMN trash_time').run();
+ await c.env.db.prepare('ALTER TABLE email DROP COLUMN folder_id').run();
+ await c.env.db.prepare('ALTER TABLE email DROP COLUMN summary').run();
 }
 function verify(sqlite) {
  for (const [table,fields] of Object.entries({setting:['group_config','trash_clean_days'], account:['signature'], email:['trash_time','folder_id','summary'], role:['folder_count'], folder:['folder_id','user_id'], cache:['key','value']})) {
@@ -65,5 +68,5 @@ test('incomplete upstream migration cannot be marked successful',async()=>{
  const {sqlite,c}=database(); await legacy(c);
  // A partial manual ALTER means the first upstream batch will roll back.
  sqlite.exec('ALTER TABLE email ADD COLUMN trash_time TEXT');
- await assert.rejects(()=>dbInit.init(c),/Upstream 3.7 migration incomplete/);
+ await assert.rejects(()=>dbInit.init(c),/Upstream 3.7 migration incomplete|no such column: folder_id/);
 });

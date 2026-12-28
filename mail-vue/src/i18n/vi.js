@@ -294,7 +294,6 @@ const vi = {
     "delEmailsConfirm": "Xác nhận xóa các email đã chọn?",
     "delOneEmailConfirm": "Xác nhận xóa email này?",
     "sending": "Đang gửi email...",
-    "saving": "Đang lưu email...",
     "sendingErrorMsg": "Đang trong quá trình gửi",
     "networkErrorMsg": "Lỗi mạng. Vui lòng kiểm tra kết nối internet",
     "timeoutErrorMsg": "Hết thời gian chờ. Vui lòng thử lại sau",
