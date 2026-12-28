@@ -1,4 +1,20 @@
 const en = {
+    "saTitle": "Send As",
+    "saScope": {
+        "off": "Off",
+        "accounts": "Selected accounts",
+        "domain": "By domain",
+        "all": "All member accounts"
+    },
+    "saSearch": "Search for an email address",
+    "saHelp": "Requires send permission. Your quota applies. Excludes the administrator.",
+    "saReply": "Reply in All Mail",
+    "saForward": "Forward in All Mail",
+    "saRead": "Requires All Mail access and send permission.",
+    "saWarning": "Sending as {email}",
+    "saConfirm": "Send as {email} and save in its Sent folder?",
+    "saFallback": "Original mailbox unavailable. Check the sender address.",
+    "saDenied": "Address unavailable. Choose another sender.",
     "inbox": "Inbox",
     "folders": "Folders",
     "folderName": "Folder name",

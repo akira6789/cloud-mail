@@ -1,6 +1,6 @@
 // Fork-specific migrations use an independent namespace and version.
 // Keep the upstream v3_xDB() numbering untouched.
-export const AKIRA_DB_VERSION = 2;
+export const AKIRA_DB_VERSION = 3;
 
 async function hasColumn(db, table, column) {
 	// Only static table/column names declared in this module are passed here.
@@ -43,6 +43,13 @@ export const akiraDbInit = {
 	async init(c) {
 		await this.akira_001DB(c);
 		await this.akira_002DB(c);
+		await this.akira_003DB(c);
+	},
+	async akira_003DB(c) {
+		await c.env.db.prepare(`CREATE TABLE IF NOT EXISTS akira_send_as_permission (
+			role_id INTEGER PRIMARY KEY REFERENCES role(role_id) ON DELETE CASCADE,
+			policy TEXT NOT NULL
+		)`).run();
 	},
 	async akira_001DB(c) {
 		await addColumn(c.env.db, 'setting', 'group_config', "TEXT NOT NULL DEFAULT '{}'");

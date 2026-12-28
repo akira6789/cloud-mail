@@ -92,6 +92,8 @@
               :value="item.value"
           />
         </el-select>
+        <RoleOptions v-if="hasPerm('*') && form.sendAs" :key="chooseRole.roleId"
+                     :policy="form.sendAs" :domains="domainOptions" :labels="senderLabels"/>
         <div class="dialog-input role-sort">
           <label for="role-sort">{{ $t('order') }}</label>
           <el-input-number id="role-sort" :min="0" :max="9999" v-model.number="form.sort"
@@ -149,6 +151,9 @@
   </div>
 </template>
 <script setup>
+import RoleOptions from '@/akira/send-as/RoleOptions.vue'
+import {defaultPolicy} from '@/akira/send-as/api.js'
+import {hasPerm} from '@/perm/perm.js'
 import {Icon} from "@iconify/vue";
 import {defineOptions, nextTick, reactive, ref} from "vue";
 import {roleAdd, roleDelete, rolePermTree, roleRoleList, roleSet, roleSetDef} from "@/request/role.js";
@@ -184,7 +189,9 @@ const dialogType = reactive({
   type: ''
 })
 
+const senderLabels = ref([])
 const form = reactive({
+  sendAs: hasPerm('*') ? defaultPolicy() : undefined,
   name: null,
   description: null,
   banEmail: [],
@@ -331,6 +338,8 @@ function setRole() {
 }
 
 function resetForm() {
+  senderLabels.value = []
+  form.sendAs = hasPerm('*') ? defaultPolicy() : undefined
   form.name = null
   form.description = null
   form.sort = 0
@@ -348,6 +357,8 @@ function openRoleSet(role) {
   dialogType.title = t('changeRoleTitle')
   dialogType.type = 'set'
   roleFormShow.value = true
+  senderLabels.value = role.senderLabels || []
+  form.sendAs = role.sendAs ? JSON.parse(JSON.stringify(role.sendAs)) : undefined
   form.sort = role.sort
   form.name = role.name
   form.description = role.description
