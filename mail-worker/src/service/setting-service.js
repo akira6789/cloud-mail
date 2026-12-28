@@ -11,6 +11,7 @@ import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
 import domainUtils from '../utils/domain-uitls';
 import { dbInit } from '../init/init';
+import { akiraDbInit, AKIRA_DB_VERSION } from '../init/akira-init.js';
 
 const settingService = {
 
@@ -19,6 +20,7 @@ const settingService = {
 		settingRow.resendTokens = JSON.parse(settingRow.resendTokens);
 		settingRow.r2Domain = '';
 		settingRow.version = constant.SETTING_VERSION;
+		settingRow.akiraDbVersion = AKIRA_DB_VERSION;
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
 		return this.load(c, settingRow);
 	},
@@ -26,7 +28,7 @@ const settingService = {
 	async query(c) {
 
 		const current = c.get?.('setting');
-		if (current?.version === constant.SETTING_VERSION) {
+		if (current?.version === constant.SETTING_VERSION && current?.akiraDbVersion === AKIRA_DB_VERSION) {
 			return current;
 		}
 
@@ -34,6 +36,10 @@ const settingService = {
 
 		if (setting?.version !== constant.SETTING_VERSION) {
 			await dbInit.init(c);
+			return this.refresh(c);
+		}
+		if (setting.akiraDbVersion !== AKIRA_DB_VERSION) {
+			await akiraDbInit.init(c);
 			return this.refresh(c);
 		}
 
@@ -123,6 +129,10 @@ const settingService = {
 	},
 
 	async set(c, params) {
+		const days = params.trashCleanDays;
+		if (days !== undefined && (!Number.isSafeInteger(days) || days < 0 || days > 3650)) {
+			throw new BizError(t('invalidTrashCleanDays'));
+		}
 		const settingData = await this.query(c);
 		let resendTokens = { ...settingData.resendTokens, ...params.resendTokens };
 		Object.keys(resendTokens).forEach(domain => {
@@ -219,6 +229,7 @@ const settingService = {
 			manyEmail: settingRow.manyEmail,
 			addEmail: settingRow.addEmail,
 			autoRefresh: settingRow.autoRefresh,
+			trashCleanDays: settingRow.trashCleanDays,
 			addEmailVerify: settingRow.addEmailVerify,
 			registerVerify: settingRow.registerVerify,
 			loginVerify: settingRow.loginVerify,
