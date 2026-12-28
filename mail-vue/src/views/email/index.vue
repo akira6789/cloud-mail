@@ -7,9 +7,8 @@
                :star-add="starAdd"
                :star-cancel="starCancel"
                :email-read="emailRead"
-               :email-unread="emailUnread"
                :show-unread="true"
-               :highlight-text="emailStore.searchParams.text"
+               :search-params="emailStore.searchParams"
                actionLeft="4px"
                @jump="jumpContent"
                @refresh-success="onRefreshSuccess"
@@ -22,7 +21,7 @@ import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {useSettingStore} from "@/store/setting.js";
 import emailScroll from "@/components/email-scroll/index.vue"
-import {emailList, emailDelete, emailLatest, emailRead, emailUnread} from "@/request/email.js";
+import {emailList, emailDelete, emailLatest, emailRead} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
 import {defineOptions, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import {sleep} from "@/utils/time-utils.js";
@@ -82,7 +81,7 @@ function onRefreshSuccess() {
 }
 
 function jumpContent(email) {
-  emailStore.contentData.email = emailStore.toContentEmail(email)
+  emailStore.contentData.email = { ...email }
   emailStore.contentData.delType = 'logic'
   emailStore.contentData.showUnread = true
   emailStore.contentData.showStar = true
@@ -137,8 +136,6 @@ async function pullLatest() {
     }
 
     if (list.length > 0) {
-      emailStore.applyFullList(list)
-
       for (let email of list) {
 
         email.reqAccountId = accountId;
@@ -175,9 +172,7 @@ function cancelStar(email) {
 function getEmailList(emailId, size) {
   const accountId =  accountStore.currentAccountId;
   const allReceive = accountStore.currentAccount.allReceive;
-  return emailStore.fetchList(full =>
-    emailList(accountId, allReceive, emailId, 0, size, 0, full, emailStore.searchParams)
-  ).then(data => {
+  return emailList({accountId, allReceive, emailId, timeSort: 0, size, type: 0}, emailStore.searchParams).then(data => {
     if (data.latestEmail) {
       data.latestEmail.reqAccountId = accountId;
       data.latestEmail.allReceive = allReceive;
