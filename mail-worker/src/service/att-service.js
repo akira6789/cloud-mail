@@ -23,7 +23,7 @@ const attService = {
 		}
 	},
 
-	async uploadAttachments(c, attachments, emailId) {
+	async uploadAttachments(c, attachments, emailId, { required = false } = {}) {
 		const maxAttempts = 3;
 		for (const [index, attachment] of attachments.entries()) {
 			const metadata = {
@@ -47,6 +47,7 @@ const attService = {
 					break;
 				} catch (error) {
 					if (attempt === maxAttempts) {
+						if (required) throw new Error('Group attachment upload failed');
 						console.error({ operation: 'attachment.upload', emailId, index, attempt, ...errorDetails(error) });
 						break;
 					}
