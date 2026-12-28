@@ -11,9 +11,10 @@ import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
 import { notifyMailWs } from '../websocket/notify';
-import orm from '../entity/orm';
-import accountEntity from '../entity/account';
-import { and, eq, sql } from 'drizzle-orm';
+import { authorize, chunked, groupRules, recipientError, resolveMembers } from '../akira/group/group-service.js';
+import { accountLookup } from '../akira/group/group-store.js';
+import { deliverIncoming } from '../akira/group/group-delivery.js';
+import attService from '../service/att-service';
 
 export async function email(message, env, ctx) {
 
@@ -42,13 +43,6 @@ export async function email(message, env, ctx) {
 			domainList
 		} = await settingService.query({ env });
 
-		let parsedGroupConfig = {};
-		try {
-			parsedGroupConfig = typeof groupConfig === 'string' ? JSON.parse(groupConfig || '{}') : (groupConfig || {});
-		} catch (e) {
-			console.error('Lỗi parse groupConfig:', e);
-		}
-
 		if (receive === settingConst.receive.CLOSE) {
 			message.setReject('Service suspended');
 			return;
@@ -72,46 +66,14 @@ export async function email(message, env, ctx) {
 			return;
 		}
 
-		const toLower = message.to.toLowerCase();
-		const isGroupMail = Object.prototype.hasOwnProperty.call(parsedGroupConfig, toLower);
 		const fromAddress = email.from?.address || '';
-		const senderAddr = (fromAddress || message.from || '').toLowerCase();
-
-		let groupMembers = [];
-		let groupSenders = '*';
-		let canBroadcastGroup = false;
-		const groupDomainSuffix = toLower.includes('@') ? '@' + toLower.split('@')[1] : '';
-
-		if (isGroupMail) {
-			const validDomains = Array.isArray(domainList) ? domainList.map(d => d.toLowerCase()) : [];
-			const isInternalSender = validDomains.length > 0
-				? validDomains.some(d => senderAddr.endsWith(d))
-				: (groupDomainSuffix && senderAddr.endsWith(groupDomainSuffix));
-
-			if (!isInternalSender) {
-				message.setReject('Only internal domain addresses can send to company groups.');
-				return;
-			}
-
-			const rawRule = parsedGroupConfig[toLower];
-			if (rawRule === '*' || Array.isArray(rawRule)) {
-				groupMembers = rawRule;
-				groupSenders = '*';
-			} else if (rawRule && typeof rawRule === 'object') {
-				groupMembers = rawRule.members ?? [];
-				groupSenders = rawRule.senders ?? '*';
-			}
-
-			if (groupSenders === '*') {
-				canBroadcastGroup = true;
-			} else if (Array.isArray(groupSenders)) {
-				canBroadcastGroup = groupSenders.map(e => e.toLowerCase()).includes(senderAddr);
-			}
-
-			if (!canBroadcastGroup) {
-				message.setReject(`You do not have permission to send emails to ${toLower}.`);
-				return;
-			}
+		const rules = groupRules(groupConfig);
+		const plan = authorize(rules, message.to, fromAddress || message.from, domainList);
+		if (plan?.error) {
+			message.setReject(plan.error === 'onlyInternalGroupSend'
+				? 'Only internal domain addresses can send to company groups.'
+				: 'You do not have permission to send to this group.');
+			return;
 		}
 
 		let account = await accountService.selectByEmailIncludeDel({ env: env }, message.to);
@@ -123,7 +85,7 @@ export async function email(message, env, ctx) {
 			}
 		}
 
-		if (!account && !isGroupMail && noRecipient === settingConst.noRecipient.CLOSE) {
+		if (!account && !plan && noRecipient === settingConst.noRecipient.CLOSE) {
 			message.setReject('Recipient not found');
 			return;
 		}
@@ -143,7 +105,7 @@ export async function email(message, env, ctx) {
 				return;
 			}
 
-			if (roleService.isBanEmail(banEmail, email.from.address)) {
+			if (roleService.isBanEmail(banEmail, fromAddress || message.from)) {
 				message.setReject('The recipient is disabled from receiving emails.');
 				return;
 			}
@@ -180,65 +142,27 @@ export async function email(message, env, ctx) {
 		};
 
 		let emailRow = null;
-		if (!isGroupMail || !canBroadcastGroup) {
+		if (!plan) {
 			emailRow = await emailService.receive({ env }, params, email.attachments, r2Domain);
 			notifyMailWs(env, ctx, emailRow);
-		}
-
-		if (isGroupMail && canBroadcastGroup) {
-			const allGroupAddresses = Object.keys(parsedGroupConfig).map(e => e.toLowerCase());
-			const domainLikePattern = `%${groupDomainSuffix}`;
-
-			try {
-				const allAccounts = await orm({ env })
-					.select()
-					.from(accountEntity)
-					.where(
-						and(
-							eq(accountEntity.isDel, isDel.NORMAL),
-							sql`lower(${accountEntity.email}) LIKE ${domainLikePattern}`
-						)
-					)
-					.all();
-
-				const targetAccounts = allAccounts.filter(memberAcc => {
-					const memberEmailLower = memberAcc.email.toLowerCase();
-
-					// Bỏ qua địa chỉ nhóm và người gửi
-					if (allGroupAddresses.includes(memberEmailLower) || memberEmailLower === senderAddr) {
-						return false;
-					}
-
-					if (groupMembers === '*') {
-						return true;
-					}
-
-					if (Array.isArray(groupMembers)) {
-						return groupMembers.map(e => e.toLowerCase()).includes(memberEmailLower);
-					}
-
-					return false;
-				});
-
-				console.log(`[GroupMail] ${toLower} -> Phân phối từ ${senderAddr} tới ${targetAccounts.length} thành viên:`, targetAccounts.map(a => a.email));
-
-				for (const memberAcc of targetAccounts) {
-					const memberParams = {
-						...params,
-						toEmail: memberAcc.email,
-						toName: emailUtils.getName(memberAcc.email),
-						userId: memberAcc.userId,
-						accountId: memberAcc.accountId,
-						isDel: isDel.NORMAL,
-						status: emailConst.status.RECEIVE
-					};
-
-					const memberEmailRow = await emailService.receive({ env }, memberParams, email.attachments.map(item => ({ ...item })), r2Domain);
-					notifyMailWs(env, ctx, memberEmailRow);
-				}
-			} catch (groupErr) {
-				console.error(`Lỗi phân phối thư nhóm ${toLower}:`, groupErr);
+		} else {
+			const c = { env };
+			const targets = await resolveMembers(plan, rules, accountLookup(c));
+			const roles = await chunked(targets.map(row => row.userId), ids => roleService.selectByUserIds(c, ids));
+			const byUser = new Map(roles.map(role => [role.userId, role]));
+			const members = targets.filter(row =>
+				!recipientError(row.email, plan.from, env.admin, byUser.get(row.userId), roleService));
+			if (!members.length) {
+				message.setReject('No eligible group recipients.');
+				return;
 			}
+			const result = await deliverIncoming({
+				c, members, attachments: email.attachments, r2Domain,
+				params: { ...params, status: emailConst.status.RECEIVE },
+				mail: emailService, files: attService, name: emailUtils.getName,
+				notify: row => notifyMailWs(env, ctx, row)
+			});
+			if (!result.rows.length) throw new Error('Group delivery failed');
 		}
 
 		if (ruleType === settingConst.ruleType.RULE) {

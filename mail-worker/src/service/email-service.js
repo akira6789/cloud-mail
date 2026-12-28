@@ -1,3 +1,6 @@
+import { chunked, expand, normalize, recipientError } from '../akira/group/group-service.js';
+import { accountLookup } from '../akira/group/group-store.js';
+import { deliver } from '../akira/group/group-delivery.js';
 import orm from '../entity/orm';
 import email from '../entity/email';
 import { emailListColumns } from '../lib/email-list-columns';
@@ -637,9 +640,12 @@ const emailService = {
 			? sendParams.receiveEmail.map(address => [address])
 			: [sendParams.receiveEmail];
 		for (const receiveEmail of recipientGroups) {
+			const inbox = await expand([...receiveEmail, ...sendParams.ccEmail, ...sendParams.bccEmail],
+				await settingService.query(c), saveParams.sendEmail, accountLookup(c),
+				(key, group) => new BizError(t(key, { group }), 403));
+			if (!inbox.addresses.length) throw new BizError('No eligible group recipients.');
 			const emailResult = await this.saveSentEmail(c, { ...saveParams, receiveEmail });
-			const inboxAddresses = [...receiveEmail, ...sendParams.ccEmail, ...sendParams.bccEmail];
-			const emailRowList = await this.HandleOnSiteEmail(c, inboxAddresses, emailResult, emailResult.attList);
+			const emailRowList = await this.HandleOnSiteEmail(c, inbox.addresses, emailResult, emailResult.attList, inbox.grouped);
 			await this.forwardOnSiteEmail(c, emailRowList, { sendParams: { ...sendParams, receiveEmail } });
 			yield { emails: [emailResult] };
 		}
@@ -961,116 +967,17 @@ const emailService = {
 	},
 
 	// Giải nén địa chỉ nhóm nội bộ thành danh sách thành viên thực nhận
-	async expandGroupRecipients(c, addresses, senderEmail) {
-		const { groupConfig, domainList } = await settingService.query(c);
-		let parsedGroupConfig = {};
-		try {
-			parsedGroupConfig = typeof groupConfig === 'string' ? JSON.parse(groupConfig || '{}') : (groupConfig || {});
-		} catch (e) {
-			console.error('Lỗi parse groupConfig:', e);
-		}
-
-		const allGroupAddresses = Object.keys(parsedGroupConfig).map(e => e.toLowerCase());
-		if (allGroupAddresses.length === 0) {
-			return addresses;
-		}
-
-		const senderLower = String(senderEmail || '').toLowerCase();
-		const validDomains = Array.isArray(domainList) ? domainList.map(d => d.toLowerCase()) : [];
-		const expandedSet = new Map();
-
-		for (const addr of addresses) {
-			const addrLower = String(addr || '').trim().toLowerCase();
-			if (!addrLower) continue;
-
-			if (!Object.prototype.hasOwnProperty.call(parsedGroupConfig, addrLower)) {
-				expandedSet.set(addrLower, addr.trim());
-				continue;
-			}
-
-			const groupDomainSuffix = addrLower.includes('@') ? '@' + addrLower.split('@')[1] : '';
-			const isInternalSender = validDomains.length > 0
-				? validDomains.some(d => senderLower.endsWith(d))
-				: (groupDomainSuffix && senderLower.endsWith(groupDomainSuffix));
-
-			if (!isInternalSender) {
-				throw new BizError(t('onlyInternalGroupSend', { group: addrLower }), 403);
-			}
-
-			const rawRule = parsedGroupConfig[addrLower];
-			let groupMembers = [];
-			let groupSenders = '*';
-
-			if (rawRule === '*' || Array.isArray(rawRule)) {
-				groupMembers = rawRule;
-				groupSenders = '*';
-			} else if (rawRule && typeof rawRule === 'object') {
-				groupMembers = rawRule.members ?? [];
-				groupSenders = rawRule.senders ?? '*';
-			}
-
-			const canBroadcast = groupSenders === '*'
-				|| (Array.isArray(groupSenders) && groupSenders.map(e => e.toLowerCase()).includes(senderLower));
-
-			if (!canBroadcast) {
-				throw new BizError(t('noGroupSendPerm', { group: addrLower }), 403);
-			}
-
-			const domainLikePattern = `%${groupDomainSuffix}`;
-			const domainAccounts = await orm(c).select({ email: account.email }).from(account)
-				.where(and(
-					eq(account.isDel, isDel.NORMAL),
-					sql`lower(${account.email}) LIKE ${domainLikePattern}`
-				))
-				.all();
-
-			for (const memberAcc of domainAccounts) {
-				const memberLower = memberAcc.email.toLowerCase();
-				if (allGroupAddresses.includes(memberLower) || memberLower === senderLower) {
-					continue;
-				}
-				if (groupMembers === '*' || (Array.isArray(groupMembers) && groupMembers.map(e => e.toLowerCase()).includes(memberLower))) {
-					expandedSet.set(memberLower, memberAcc.email);
-				}
-			}
-		}
-
-		return Array.from(expandedSet.values());
-	},
-
-	//处理站内邮件发送
-	async HandleOnSiteEmail(c, receiveEmail, sendEmailData, attList) {
-
-		const { noRecipient  } = await settingService.query(c);
-		receiveEmail = await this.expandGroupRecipients(c, receiveEmail, sendEmailData.sendEmail);
-
-		//查询所有收件人账号信息
-		let accountList = await orm(c).select().from(account).where(inArray(sql`${account.email} COLLATE NOCASE`, receiveEmail)).all();
-
-		// 对于含+未精确匹配的收件人，获取基础地址账号
-		const plusEmails = receiveEmail.filter(
-			e => e.includes('+') && !accountList.some(a => a.email.toLowerCase() === e.toLowerCase())
-		);
-		const baseAccounts = [];
-		if (plusEmails.length > 0) {
-			const baseEmails = [...new Set(
-				plusEmails.map(e => emailUtils.getBaseEmail(e)).filter(Boolean)
-			)];
-			const existing = new Set(accountList.map(a => a.email.toLowerCase()));
-			const needed = baseEmails.filter(e => !existing.has(e.toLowerCase()));
-			if (needed.length > 0) {
-				const rows = await orm(c).select().from(account)
-					.where(inArray(sql`${account.email} COLLATE NOCASE`, needed)).all();
-				baseAccounts.push(...rows);
-			}
-		}
-
-		// 合并精确匹配和基础地址匹配的账号用于权限查询
-		const allAccounts = [...accountList, ...baseAccounts];
-
-		//查询所有收件人权限身份
-		const userIds = allAccounts.map(accountRow => accountRow.userId);
-		let roleList = await roleService.selectByUserIds(c, userIds);
+	async HandleOnSiteEmail(c, receiveEmail, sendEmailData, attList, grouped = false) {
+		const { noRecipient } = await settingService.query(c);
+		const lookup = keys => orm(c).select().from(account)
+			.where(inArray(sql`${account.email} COLLATE NOCASE`, keys)).all();
+		const accounts = await chunked(receiveEmail, lookup);
+		const byEmail = new Map(accounts.map(row => [normalize(row.email), row]));
+		const aliases = receiveEmail.filter(address => address.includes('+') && !byEmail.has(normalize(address)))
+			.map(address => emailUtils.getBaseEmail(address)).filter(address => address && !byEmail.has(normalize(address)));
+		for (const row of await chunked(aliases, lookup)) byEmail.set(normalize(row.email), row);
+		const roles = await chunked([...byEmail.values()].map(row => row.userId), ids => roleService.selectByUserIds(c, ids));
+		const byUser = new Map(roles.map(row => [row.userId, row]));
 
 		//封装数据库准备保存到数据库
 		const emailDataList = [];
@@ -1087,13 +994,8 @@ const emailService = {
 			emailValues.toName = emailUtils.getName(email);
 			emailValues.emailId = null;
 
-			let accountRow = allAccounts.find(accountRow => accountRow.email.toLowerCase() === email.toLowerCase());
-
-			// 精确匹配不到时回退到主地址（去掉 +tag）
-			if (!accountRow && email.includes('+')) {
-				const baseEmail = emailUtils.getBaseEmail(email);
-				accountRow = allAccounts.find(accountRow => accountRow.email.toLowerCase() === baseEmail.toLowerCase());
-			}
+			let accountRow = byEmail.get(normalize(email));
+			if (!accountRow && email.includes('+')) accountRow = byEmail.get(normalize(emailUtils.getBaseEmail(email)));
 
 			//如果收件人存在就把邮件信息改成收件人的
 			if (accountRow) {
@@ -1104,21 +1006,12 @@ const emailService = {
 				emailValues.type = emailConst.type.RECEIVE;
 				emailValues.status = emailConst.status.RECEIVE;
 
-				const roleRow = roleList.find(roleRow => roleRow.userId === accountRow.userId);
-
-				let { banEmail, availDomain } = roleRow;
-
-				//如果收件人没有这个域名的使用权限和有邮件拦截，就把邮件改为拒收状态
-				if (email !== c.env.admin) {
-
-					if (!roleService.hasAvailDomainPerm(availDomain, email)) {
-						emailValues.status = emailConst.status.BOUNCED;
-						emailValues.message = `The recipient <${email}> is not authorized to use this domain.`;
-					} else if(roleService.isBanEmail(banEmail, sendEmailData.sendEmail)) {
-						emailValues.status = emailConst.status.BOUNCED;
-						emailValues.message = `The recipient <${email}> is disabled from receiving emails.`;
-					}
-
+				const denied = recipientError(email, sendEmailData.sendEmail, c.env.admin, byUser.get(accountRow.userId), roleService);
+				if (denied) {
+					emailValues.status = emailConst.status.BOUNCED;
+					emailValues.message = grouped ? 'A group recipient cannot receive this message.'
+						: denied === 'domain' ? `The recipient <${email}> is not authorized to use this domain.`
+							: `The recipient <${email}> is disabled from receiving emails.`;
 				}
 
 				emailDataList.push(emailValues);
@@ -1145,29 +1038,22 @@ const emailService = {
 
 		//保存邮件
 		const receiveEmailList = emailDataList.filter(emailRow => emailRow.status === emailConst.status.RECEIVE || emailRow.status === emailConst.status.NOONE);
+		const copies = attList.map(row => ({ ...row, attId: null }));
+		const persist = data => this.insertEmailWithAttachments(c, data, copies);
+		const notify = row => notifyMailWsFromContext(c, row);
 		const emailRowList = [];
-
-		for (const emailData of receiveEmailList) {
-
-			const emailRow = await orm(c).insert(email).values(emailData).returning().get();
-			emailRowList.push(emailRow);
-			// 站内信同样：有 userId 推收件箱，无人收件只推全部邮件。
-			notifyMailWsFromContext(c, emailRow);
-
-			//设置附件保存
-			for (const attRow of attList) {
-				const attValues = {...attRow};
-				attValues.emailId = emailRow.emailId;
-				attValues.accountId = emailRow.accountId;
-				attValues.userId = emailRow.userId;
-				attValues.attId = null;
-				await orm(c).insert(att).values(attValues).run();
+		let bouncedEmail = emailDataList.find(row => row.status === emailConst.status.BOUNCED);
+		if (grouped) {
+			const result = await deliver(receiveEmailList, persist, notify);
+			emailRowList.push(...result.rows);
+			if (result.failed) bouncedEmail = { message: 'Group delivery failed for ' + result.failed + ' recipient(s).' };
+		} else {
+			for (const data of receiveEmailList) {
+				const row = await persist(data);
+				emailRowList.push(row);
+				notify(row);
 			}
-
 		}
-
-		const bouncedEmail = emailDataList.find(emailRow => emailRow.status === emailConst.status.BOUNCED);
-
 
 		let status = emailConst.status.DELIVERED;
 		let message = ''
@@ -1197,7 +1083,7 @@ const emailService = {
 		if (ruleType === settingConst.ruleType.RULE) {
 			const userIds = [...new Set(emailRowList.map(row => row.userId).filter(Boolean))];
 			const userRows = userIds.length
-				? await orm(c).select({ userId: user.userId, email: user.email }).from(user).where(inArray(user.userId, userIds)).all()
+				? await chunked(userIds, ids => orm(c).select({ userId: user.userId, email: user.email }).from(user).where(inArray(user.userId, ids)).all())
 				: [];
 			const userEmailById = Object.fromEntries(userRows.map(row => [row.userId, row.email]));
 			emailRowList = emailRowList.filter(emailRow => this.matchForwardRule({
