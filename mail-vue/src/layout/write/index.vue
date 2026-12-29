@@ -177,6 +177,7 @@ import DOMPurify from 'dompurify'
 import SenderPicker from '@/akira/send-as/SenderPicker.vue'
 import {senders} from '@/akira/send-as/api.js'
 import {hasPerm} from '@/perm/perm.js'
+import {replyAddresses} from '@/utils/mail-recipients.js'
 import {isEmail} from "@/utils/verify-utils.js";
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
@@ -324,7 +325,7 @@ async function changeSender(id) {
 async function resolveCurrentSignatureHtml(source) {
   syncSenderAccount()
   delegated.value = false
-  if (form.fromAllMail && source) {
+  if (source && (form.fromAllMail || (form.sendType === 'reply' && source.type === 1))) {
     const [row] = source.accountId ? await senders({id: source.accountId}) : []
     if (row) {
       setSender(row)
@@ -732,7 +733,7 @@ async function openForward(email, fromAll = false) {
     nextTick(() => {
       backReply.content = editor.value.getContent()
       backReply.subject = form.subject
-      backReply.receiveEmail = form.receiveEmail
+      backReply.receiveEmail = [...form.receiveEmail]
       backReply.sendType = form.sendType
     })
 
@@ -745,7 +746,7 @@ async function openReply(email, fromAll = false) {
 
   email.subject = email.subject || ''
 
-  form.receiveEmail.push(email.sendEmail)
+  form.receiveEmail = replyAddresses(email)
   form.subject = (
       email.subject.startsWith('Re:') ||
       email.subject.startsWith('Re：') ||
@@ -775,7 +776,7 @@ async function openReply(email, fromAll = false) {
     nextTick(() => {
       backReply.content = editor.value.getContent()
       backReply.subject = form.subject
-      backReply.receiveEmail = form.receiveEmail
+      backReply.receiveEmail = [...form.receiveEmail]
       backReply.sendType = form.sendType
     })
   })
@@ -866,10 +867,8 @@ function close() {
   if (backReply.sendType === 'reply' || backReply.sendType === 'forward') {
     let subjectFlag = form.subject === backReply.subject
     let contentFlag = editor.value.getContent() === backReply.content
-    let receiveFlag = form.receiveEmail.length === 1 && form.receiveEmail[0] === backReply.receiveEmail[0]
-    if (backReply.sendType === 'forward' && form.receiveEmail.length === 0) {
-      receiveFlag = true;
-    }
+    const receiveFlag = form.receiveEmail.length === backReply.receiveEmail.length
+        && form.receiveEmail.every((address, index) => address === backReply.receiveEmail[index])
     if (subjectFlag && contentFlag && receiveFlag) {
       resetForm();
       close()
