@@ -37,10 +37,6 @@ export function emailRead(emailIds, unread) {
     return http.put('/email/read', {emailIds, unread})
 }
 
-export function emailUnread(emailIds) {
-    return http.put('/email/unread', {emailIds})
-}
-
 export function emailSend(form,progress) {
     return http.post('/email/send', form,{
         onUploadProgress: (e) => {
