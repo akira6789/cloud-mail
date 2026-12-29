@@ -1,4 +1,5 @@
 const vi = {
+    "autoInitNotice": "Hệ thống tự động khởi tạo. Bạn không cần thao tác thủ công.",
     "IncorrectPwd": "Mật khẩu không chính xác",
     "addAccountDisabled": "Tính năng thêm địa chỉ email đã bị vô hiệu hóa",
     "regDisabled": "Tính năng đăng ký tài khoản đã bị vô hiệu hóa",
