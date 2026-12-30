@@ -13,4 +13,10 @@ import('@/icons/index.js')
 const { locale } = useI18n()
 locale.value = settingStore.lang
 watch(() => settingStore.lang, () => locale.value = settingStore.lang)
+watch(() => settingStore.settings.akiraLogo, logo => {
+  const icon = document.querySelector('link[rel="icon"]')
+  if (!icon) return
+  icon.href = logo || `${import.meta.env.BASE_URL}mail.png`
+  icon.type = logo ? logo.slice(5, logo.indexOf(';')) : 'image/png'
+}, {immediate: true})
 </script>
