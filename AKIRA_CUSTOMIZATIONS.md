@@ -1,5 +1,7 @@
 # Bảo trì bản Cloud Mail của Akira
 
+Đối chiếu mã nguồn ngày 30/12/2026 tại Akira `a14174b`, upstream `7b1db17`. Khi cập nhật, đọc [AGENTS.md](AGENTS.md) và ghi kết quả thực tế trong [SYNC_HISTORY.md](SYNC_HISTORY.md).
+
 ## Những phần cần giữ khi cập nhật từ maillab/cloud-mail
 
 | Tính năng | Vị trí chính |
@@ -7,11 +9,22 @@
 | Cấu hình nhóm | `mail-vue/src/views/group-setting/index.vue`, `mail-worker/src/entity/setting.js`, cột `setting.group_config` |
 | Phân phối thư nhóm | `mail-worker/src/akira/group/`, điểm gọi trong `src/email/email.js` và `src/service/email-service.js` của Worker |
 | Chữ ký theo địa chỉ | `account.signature`, `mail-worker/src/service/account-service.js`, `mail-vue/src/layout/write/index.vue` |
-| Đánh dấu chưa đọc | `mail-vue/src/views/content/index.vue`, `mail-vue/src/store/email.js`, `mail-worker/src/api/email-api.js` |
-| Thông báo thời gian thực | `mail-worker/src/websocket/`, `mail-vue/src/websocket/client.js` |
+| Nút đánh dấu chưa đọc | `mail-vue/src/components/email-scroll/index.vue`, `mail-vue/src/views/content/index.vue`, icon; dùng cơ chế upstream qua `useMailActions.js`, `emailRead()` |
+| Đổi tên người dùng | `mail-vue/src/views/user/index.vue`, `mail-vue/src/request/user.js`, Worker `api/user-api.js`, `service/user-service.js`, `security/security.js` |
+| Ưu tiên lưu trữ | `mail-worker/src/service/r2-service.js`, cấu hình binding R2 |
 | Tiếng Việt | `mail-vue/src/i18n/vi.js`, `mail-worker/src/i18n/vi.js` |
 | Ảnh trong thư | Kiểm tra lại `mail-worker/src/service/proxy-service.js` và cách viết lại URL khi trả lời |
 | Nâng cấp dữ liệu | `mail-worker/src/init/akira-init.js`, `init.js` và `service/setting-service.js` trong Worker |
+
+## Các điểm đã chuyển sang upstream và tùy chỉnh còn giữ
+
+- **Unread:** sử dụng `PUT /email/read` với `EmailUnreadEnum.UNREAD` (0), cập nhật cache qua `setReadState()` trong `mail-vue/src/composables/useMailActions.js`. Giữ hai nút riêng tại danh sách và chi tiết thư. Hàm frontend `emailUnread()` đã xóa ở PR #7; Worker vẫn giữ `PUT /email/unread` làm API tương thích. Chỉ bỏ API cũ khi đã xác minh các client ngoài giao diện không còn phụ thuộc.
+- **WebSocket:** năm tệp trong thư mục `mail-worker/src/websocket/` và `mail-vue/src/websocket/` đã khớp upstream `7b1db17`. Cập nhật theo upstream, giữ các điểm phát thông báo trong luồng Group Email sau khi lưu thành công.
+- **Nhận thư:** PR upstream #742 đổi thành `PostalMime.parse(message.raw)` trong `mail-worker/src/email/email.js` để giữ byte gốc và bảng mã MIME. Giữ cách phân tích này khi merge, đồng thời giữ kiểm tra và phân phối nhóm của Akira trong cùng tệp.
+- **Giới thiệu/phiên bản:** Akira bỏ thẻ giới thiệu trong trang cấu hình hệ thống và PR #7 đã xóa truy vấn GitHub Release, biến trạng thái cập nhật và hàm `jump()` dư thừa. Không khôi phục nhầm trong lúc đồng bộ.
+- **Đổi tên:** `PUT /user/setName` hiện dùng chung quyền `user:set-pwd` với đổi mật khẩu. Chưa có quyền đổi tên riêng; nếu tách quyền cần kiểm tra mặc định và tương thích Role hiện có.
+- **Lưu trữ:** Akira chọn R2 khi có binding `env.r2`, sau đó S3 khi có đầy đủ cấu hình, cuối cùng KV. Upstream ưu tiên S3 trước R2. Không tự đảo thứ tự vì có thể thay đổi nơi đọc/ghi tệp đính kèm. Xác minh binding thực tế trước mọi thay đổi.
+- **Migration:** `AKIRA_DB_VERSION = 3` tại `mail-worker/src/init/akira-init.js`. Các migration riêng tạo `setting.group_config`, `account.signature` và bảng `akira_send_as_permission`. Giữ kiểm tra schema v3.7 từ upstream và tránh trùng cột/bảng khi thêm chức năng mới.
 
 ## Group Email
 
@@ -26,8 +39,8 @@
 
 1. Tạo nhánh từ main, merge upstream giữ lịch sử. Rà soát các điểm gọi trên, nhất là khi upstream đổi cách lưu thư, quyền, tệp hoặc thêm tính năng nhóm. Mỗi thư chỉ được phân phối qua một đường.
 2. Giữ nguyên số phiên bản migration upstream. Dùng `akira_NNNDB` và `AKIRA_DB_VERSION` cho thay đổi riêng. Kiểm tra cả cache cấu hình, ánh xạ cột và binding D1, KV, R2, WebSocket.
-3. Trong mail-worker dùng Node 24 chạy `node --test test/akira-*.test.mjs`. Các bài thử nhóm dùng dịch vụ giả lập. Cài dependencies bằng `pnpm install --frozen-lockfile` trong từng dự án. Chạy `pnpm run build` trong mail-vue rồi `pnpm exec wrangler deploy --dry-run --outdir /tmp/cloud-mail-check --config wrangler.toml` trong mail-worker.
-4. Kiểm tra nhóm cố định và toàn domain, chặn người gửi, CC/BCC trùng, ảnh CID, tệp đính kèm, thông báo và xóa thư độc lập trên hộp thư thử nghiệm. Khi merge vào main, theo dõi GitHub Actions deploy đúng commit. Nếu cần rollback, revert PR và kiểm tra deploy lại.
+3. Chạy từ gốc repo bằng Node 24: `node --test mail-worker/test/akira-*.test.mjs mail-vue/test/akira-reply.test.mjs`. Các bài thử nhóm dùng dịch vụ giả lập. Cài dependencies bằng `pnpm install --frozen-lockfile` trong từng dự án. Chạy `pnpm run build` trong mail-vue rồi `pnpm exec wrangler deploy --dry-run --outdir /tmp/cloud-mail-check --config wrangler.toml` trong mail-worker.
+4. Kiểm tra nhóm cố định và toàn domain, chặn người gửi, CC/BCC trùng, ảnh CID, tệp đính kèm, thông báo và xóa thư độc lập trên hộp thư thử nghiệm. Khi merge vào main, theo dõi GitHub Actions deploy đúng commit. Nếu cần rollback, revert thay đổi mã nguồn và kiểm tra deploy lại; không tự rollback schema hoặc xóa dữ liệu. Ghi kết quả kiểm tra, merge, deploy và các giới hạn chưa kiểm chứng trong `SYNC_HISTORY.md`.
 
 ## Gửi thay mặt và thao tác trong All Mail
 
