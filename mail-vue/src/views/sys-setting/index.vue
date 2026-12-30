@@ -99,6 +99,7 @@
                   </el-button>
                 </div>
               </div>
+              <LogoSetting/>
               <div class="setting-item">
                 <div class="title-item"><span>{{ $t('loginBoxOpacity') }}</span></div>
                 <div>
@@ -890,6 +891,7 @@ import loading from "@/components/loading/index.vue";
 import {getTextWidth} from "@/utils/text.js";
 import {fileToBase64} from "@/utils/file-utils.js"
 import {useI18n} from 'vue-i18n';
+import LogoSetting from '@/akira/branding/LogoSetting.vue';
 
 defineOptions({
   name: 'sys-setting'
