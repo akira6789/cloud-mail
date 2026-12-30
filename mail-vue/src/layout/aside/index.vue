@@ -2,7 +2,7 @@
   <el-scrollbar class="scroll">
     <div>
       <div class="title" :class="{ 'title-display': titleUsesDisplayFont }">
-        <img class="logo" :src="logoUrl" alt="" />
+        <img class="logo" :src="settingStore.settings.akiraLogo || logoUrl" alt="" @error="restoreDefaultLogo" />
         <div>{{settingStore.settings.title}}</div>
       </div>
       <button class="compose-bar" type="button" @click="openCompose">
@@ -254,6 +254,9 @@ async function folderCommand(item, command) {
 }
 
 const logoUrl = `${import.meta.env.BASE_URL}mail.png`
+function restoreDefaultLogo(event) {
+  if (event.currentTarget.getAttribute('src') !== logoUrl) event.currentTarget.setAttribute('src', logoUrl)
+}
 const titleUsesDisplayFont = computed(() => !/\p{Script=Han}/u.test(settingStore.settings.title || ''))
 
 function openCompose() {
