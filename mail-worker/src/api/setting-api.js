@@ -2,10 +2,17 @@ import app from '../hono/hono';
 import result from '../model/result';
 import settingService from '../service/setting-service';
 import userContext from "../security/user-context";
+import { writeLogo } from '../akira/branding/logo.js';
 
 app.put('/setting/set', async (c) => {
 	await settingService.set(c, await c.req.json());
 	return c.json(result.ok());
+});
+
+app.put('/setting/setLogo', async (c) => {
+	const params = await c.req.json();
+	const logo = await writeLogo(c.env.kv, params?.logo);
+	return c.json(result.ok(logo));
 });
 
 app.get('/setting/query', async (c) => {

@@ -13,6 +13,7 @@
     <div v-else :style="background"></div>
     <div class="form-wrapper">
       <div class="container">
+        <img v-if="settingStore.settings.akiraLogo" class="login-brand-logo" :src="settingStore.settings.akiraLogo" alt="" @error="restoreDefaultLogo"/>
         <span class="form-title">{{ settingStore.settings.title }}</span>
         <span class="form-desc" v-if="show === 'login'">{{ $t('loginTitle') }}</span>
         <span class="form-desc" v-else>{{ $t('regTitle') }}</span>
@@ -178,6 +179,10 @@ import loading from "@/components/loading/index.vue";
 const {t} = useI18n();
 const uiStore = useUiStore();
 const settingStore = useSettingStore();
+function restoreDefaultLogo(event) {
+  const fallback = `${import.meta.env.BASE_URL}mail.png`
+  if (event.currentTarget.getAttribute('src') !== fallback) event.currentTarget.setAttribute('src', fallback)
+}
 const route = useRoute();
 const loginLoading = ref(false)
 const bindLoading = ref(false)
@@ -699,6 +704,14 @@ function submitRegister() {
     margin-top: 5px;
     margin-bottom: 18px;
     color: var(--form-desc-color);
+  }
+
+  .login-brand-logo {
+    width: 64px;
+    height: 64px;
+    object-fit: contain;
+    margin-bottom: 12px;
+    align-self: flex-start;
   }
 
   .form-title {
