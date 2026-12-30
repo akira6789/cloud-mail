@@ -13,6 +13,7 @@ import domainUtils from '../utils/domain-uitls';
 import userService from './user-service';
 import { dbInit } from '../init/init';
 import { akiraDbInit, AKIRA_DB_VERSION } from '../init/akira-init.js';
+import { readLogo } from '../akira/branding/logo.js';
 
 const settingService = {
 
@@ -146,7 +147,7 @@ const settingService = {
 
 		settingRow.storageType = await r2Service.storageType(c);
 
-		return settingRow;
+		return { ...settingRow, akiraLogo: await readLogo(c.env.kv) };
 	},
 
 	async set(c, params) {
@@ -247,6 +248,7 @@ const settingService = {
 		return {
 			register: settingRow.register,
 			title: settingRow.title,
+			akiraLogo: settingRow.akiraLogo,
 			manyEmail: settingRow.manyEmail,
 			addEmail: settingRow.addEmail,
 			autoRefresh: settingRow.autoRefresh,
