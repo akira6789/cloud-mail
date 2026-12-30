@@ -12,6 +12,7 @@
 | Nút đánh dấu chưa đọc | `mail-vue/src/components/email-scroll/index.vue`, `mail-vue/src/views/content/index.vue`, icon; dùng cơ chế upstream qua `useMailActions.js`, `emailRead()` |
 | Đổi tên người dùng | `mail-vue/src/views/user/index.vue`, `mail-vue/src/request/user.js`, Worker `api/user-api.js`, `service/user-service.js`, `security/security.js` |
 | Ưu tiên lưu trữ | `mail-worker/src/service/r2-service.js`, cấu hình binding R2 |
+| Logo website | `mail-vue/src/akira/branding/LogoSetting.vue`, Worker `src/akira/branding/logo.js`, `/setting/setLogo`, KV `akira:branding:logo:v1` |
 | Tiếng Việt | `mail-vue/src/i18n/vi.js`, `mail-worker/src/i18n/vi.js` |
 | Ảnh trong thư | Kiểm tra lại `mail-worker/src/service/proxy-service.js` và cách viết lại URL khi trả lời |
 | Nâng cấp dữ liệu | `mail-worker/src/init/akira-init.js`, `init.js` và `service/setting-service.js` trong Worker |
@@ -25,6 +26,12 @@
 - **Đổi tên:** `PUT /user/setName` hiện dùng chung quyền `user:set-pwd` với đổi mật khẩu. Chưa có quyền đổi tên riêng; nếu tách quyền cần kiểm tra mặc định và tương thích Role hiện có.
 - **Lưu trữ:** Akira chọn R2 khi có binding `env.r2`, sau đó S3 khi có đầy đủ cấu hình, cuối cùng KV. Upstream ưu tiên S3 trước R2. Không tự đảo thứ tự vì có thể thay đổi nơi đọc/ghi tệp đính kèm. Xác minh binding thực tế trước mọi thay đổi.
 - **Migration:** `AKIRA_DB_VERSION = 3` tại `mail-worker/src/init/akira-init.js`. Các migration riêng tạo `setting.group_config`, `account.signature` và bảng `akira_send_as_permission`. Giữ kiểm tra schema v3.7 từ upstream và tránh trùng cột/bảng khi thêm chức năng mới.
+
+## Logo website
+
+- Trang `/system-settings` → Cá nhân hóa → Logo website hỗ trợ PNG, JPEG, WebP tối đa 256 KiB, xem trước ảnh và khôi phục mặc định. Dùng quyền hiện có `setting:set`; quyền chỉ xem cấu hình không được ghi.
+- Logo là dữ liệu ảnh công khai, lưu riêng trong KV qua `akira:branding:logo:v1`, không dùng thêm bảng/cột D1, không phụ thuộc R2/S3. Worker kiểm tra kiểu, kích thước và chữ ký tệp; không nhận SVG hoặc URL bên ngoài. `/setting/query` và `/setting/websiteConfig` trả về `akiraLogo`; `PUT /setting/setLogo` ghi hoặc xóa đúng khóa này. Logo có thể cần thời gian lan truyền theo cơ chế KV.
+- Hiển thị tại thanh bên, trang đăng nhập/đăng ký và favicon. Khi chưa cấu hình, giữ giao diện mặc định. Biểu tượng PWA đã cài và ảnh màn hình chờ trước khi tải cấu hình vẫn dùng tài nguyên build. Khi sync kiểm tra các điểm gọi trên và kiểm thử logo trong `mail-worker/test/akira-logo.test.mjs`.
 
 ## Group Email
 
