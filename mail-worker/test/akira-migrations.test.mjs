@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
-import { akiraDbInit, AKIRA_DB_VERSION } from '../src/init/akira-init.js';
+import { akiraDbInit, AKIRA_DB_VERSION } from '../src/init/akira-init.ts';
 
 // Execute the real migration SQL against an isolated SQLite database using a
 // small D1-compatible prepare/batch adapter. No production credentials required.
@@ -21,13 +21,17 @@ function database() {
 const cols=(sqlite,table)=>sqlite.prepare(`PRAGMA table_info(${table})`).all().map(row=>row.name);
 
 // Keep the actual migration body; replace only the unrelated service imports for the SQL test.
-const source=await readFile(new URL('../src/init/init.js',import.meta.url),'utf8');
-const moduleSource=source.replace("import userService from '../service/user-service';",'const userService={initAdmin: async()=>{}};')
- .replace("import { akiraDbInit, verifyUpstream37Schema } from './akira-init.js';",`import { akiraDbInit, verifyUpstream37Schema } from ${JSON.stringify(new URL('../src/init/akira-init.js',import.meta.url).href)};`);
-const {dbInit}=await import('data:text/javascript;base64,'+Buffer.from(moduleSource).toString('base64'));
+import { stripTypeScriptTypes } from 'node:module';
+import { runWithContext } from '../src/hono/storage.ts';
+const source = await readFile(new URL('../src/init/init.ts', import.meta.url),'utf8');
+const moduleSource = stripTypeScriptTypes(source)
+ .replace("import { env } from '../hono/context';", `import { current } from ${JSON.stringify(new URL('../src/hono/storage.ts',import.meta.url).href)}; const env = () => current().env;`)
+ .replace("from './akira-init';", `from ${JSON.stringify(new URL('../src/init/akira-init.ts', import.meta.url).href)};`);
+const {dbInit: actual} = await import('data:text/javascript;base64,'+Buffer.from(moduleSource).toString('base64'));
+const dbInit = new Proxy(actual,{get(target,key){return c => runWithContext({env:c.env},()=>target[key]());}});
 
 async function legacy(c) {
- for (const name of ['intDB','v2_3DB','v2_4DB','v2_5DB','v2_6DB','v2_7DB','v2_8DB','v3_0DB','v3_1DB','v3_2DB','v3_3DB','v3_4DB','v3_5DB','v3_6DB']) await dbInit[name](c);
+ for (const name of ['v2_7DB','intDB','v2_3DB','v2_4DB','v2_5DB','v2_6DB','v2_8DB','v3_0DB','v3_1DB','v3_2DB','v3_3DB','v3_4DB','v3_5DB','v3_6DB']) await dbInit[name](c);
  await c.env.db.prepare('ALTER TABLE email DROP COLUMN trash_time').run();
  await c.env.db.prepare('ALTER TABLE email DROP COLUMN folder_id').run();
  await c.env.db.prepare('ALTER TABLE email DROP COLUMN summary').run();

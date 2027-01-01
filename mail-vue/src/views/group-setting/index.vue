@@ -123,7 +123,10 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+type GroupRow = {groupEmail:string,isAllMembers:boolean,members:string[],isAllSenders:boolean,senders:string[]}
+type GroupRule = "*" | string[] | {members?:"*"|string[],senders?:"*"|string[]}
+type Staff = {email:string,label:string}
 import { computed, defineOptions, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { settingQuery, settingSet } from '@/request/setting.js';
@@ -140,10 +143,10 @@ const { t } = useI18n();
 
 const firstLoading = ref(true);
 const saving = ref(false);
-const groupList = ref([]);
-const activeStaffOptions = ref([]);
-const availableDomains = ref([]);
-const importFileInput = ref(null);
+const groupList = ref<GroupRow[]>([]);
+const activeStaffOptions = ref<Staff[]>([]);
+const availableDomains = ref<string[]>([]);
+const importFileInput = ref<HTMLInputElement|null>(null);
 const userStore = useUserStore();
 
 const primaryDomain = computed(() => {
@@ -162,8 +165,8 @@ onMounted(() => {
   initData();
 });
 
-function parseRawConfigToList(parsed) {
-  const arr = [];
+function parseRawConfigToList(parsed:Record<string,GroupRule>) {
+  const arr:GroupRow[] = [];
   for (const [groupEmail, rule] of Object.entries(parsed)) {
     if (!isEmail(groupEmail)) continue;
     if (rule === '*') {
@@ -185,7 +188,7 @@ function parseRawConfigToList(parsed) {
   return arr;
 }
 
-function isInternalDomainEmail(emailStr, domains) {
+function isInternalDomainEmail(emailStr:string, domains:string[]) {
   const lower = (emailStr || '').toLowerCase();
   if (!lower.includes('@')) return false;
   if (!domains || domains.length === 0) return true;
@@ -197,7 +200,7 @@ async function initData() {
   try {
     const [settingRes, usersRes] = await Promise.all([
       settingQuery(),
-      userList({ num: 1, size: 500 }).catch(() => null)
+      userList({ num: 1, size: 50 }).catch(() => null)
     ]);
 
     const domains = Array.isArray(settingRes?.domainList) ? settingRes.domainList : [];
@@ -207,8 +210,15 @@ async function initData() {
     const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
     groupList.value = parseRawConfigToList(parsed);
 
-    const rawUsers = usersRes?.list || usersRes?.records || (Array.isArray(usersRes) ? usersRes : []);
-    const emailMap = new Map();
+    const rawUsers = [...(usersRes?.list || [])];
+    // Upstream caps each user-list page at 50; keep the previous 500-user ceiling.
+    if (usersRes) {
+      for (let page = 2; page <= Math.min(10, Math.ceil(usersRes.total / 50)); page++) {
+        const more = await userList({num: page, size: 50});
+        rawUsers.push(...more.list);
+      }
+    }
+    const emailMap = new Map<string,Staff>();
 
     rawUsers.forEach(u => {
       if (u.status === 1 || u.isDel === 1) return;
@@ -219,7 +229,8 @@ async function initData() {
         emailMap.set(lower, { email: lower, label: displayName });
       }
 
-      const subAccounts = u.accountList || u.accounts || [];
+      const extended = u as typeof u & {accountList?: {email:string,name:string,isDel:number}[],accounts?:{email:string,name:string,isDel:number}[]};
+      const subAccounts = extended.accountList || extended.accounts || [];
       if (Array.isArray(subAccounts)) {
         subAccounts.forEach(acc => {
           if (acc.isDel === 1) return;
@@ -253,12 +264,12 @@ function addGroupRow() {
   });
 }
 
-function removeGroupRow(index) {
+function removeGroupRow(index:number) {
   groupList.value.splice(index, 1);
 }
 
-function normalizeEmailSelection(item, field, vals) {
-  const validEmails = [];
+function normalizeEmailSelection(item:GroupRow, field:"members"|"senders", vals:string[]) {
+  const validEmails:string[] = [];
   vals.forEach(val => {
     const parts = String(val).split(/[,，\s]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
     parts.forEach(email => {
@@ -271,7 +282,7 @@ function normalizeEmailSelection(item, field, vals) {
 }
 
 function buildConfigObject() {
-  const configObj = {};
+  const configObj: Record<string,GroupRule> = {};
   for (const item of groupList.value) {
     const gEmail = (item.groupEmail || '').trim().toLowerCase();
     if (!gEmail) continue;
@@ -312,14 +323,15 @@ function triggerImportJson() {
   importFileInput.value?.click();
 }
 
-function handleImportJson(event) {
-  const file = event.target.files?.[0];
+function handleImportJson(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
   if (!file) return;
 
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
-      const parsed = JSON.parse(e.target.result);
+      const parsed = JSON.parse(String(e.target?.result ?? ""));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error(t('invalidJsonStructureMsg'));
       }
@@ -345,7 +357,7 @@ function handleImportJson(event) {
         plain: true
       });
     } finally {
-      event.target.value = '';
+      input.value = '';
     }
   };
   reader.readAsText(file);

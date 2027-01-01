@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, chunked, expand, groupRules, recipientError } from '../src/akira/group/group-service.js';
-import { deliverIncoming } from '../src/akira/group/group-delivery.js';
+import { authorize, chunked, expand, groupRules, recipientError } from '../src/akira/group/group-service.ts';
+import { deliverIncoming } from '../src/akira/group/group-delivery.ts';
 
 const settings = {
 	domainList: ['@example.org', '@other.org'],
@@ -59,11 +59,11 @@ function fixture() {
 		params:{content:'cid:image',bcc:'secret'}, attachments:[{contentId:'image'}], name: address=>address.split('@')[0],
 		files:{
 			prepareAttachments(items){calls.prepared++;items[0].key='shared';},
-			uploadAttachments(c,items,id,opts){calls.uploaded++;assert.ok(opts.required);}
+			uploadAttachments(items,id,opts){calls.uploaded++;assert.ok(opts.required);}
 		},
 		mail:{
 			imgReplace(content,items){return items[0].key;},
-			insertEmailWithAttachments(c,row,items){
+			insertEmailWithAttachments(row,items){
 				if (row.userId === 3) throw new Error('private@example.org');
 				calls.writes.push([row,items[0].key]);
 				return row;

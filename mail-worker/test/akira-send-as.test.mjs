@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { akiraDbInit } from '../src/init/akira-init.js';
-import { emptyPolicy, validatePolicy, policyKeys, mayAct, senderQuery, deliveryIdentity } from '../src/akira/send-as/policy.js';
-import { authorize, groupRules } from '../src/akira/group/group-service.js';
+import { akiraDbInit } from '../src/init/akira-init.ts';
+import { emptyPolicy, validatePolicy, policyKeys, mayAct, senderQuery, deliveryIdentity } from '../src/akira/send-as/policy.ts';
+import { authorize, groupRules } from '../src/akira/group/group-service.ts';
 
 const admin = 'admin@example.org';
 const actor = { userId: 2, email: 'agent@example.org' };

@@ -10,7 +10,7 @@
       <el-option v-for="domain in domains" :key="domain.value" v-bind="domain" />
     </el-select>
     <el-select v-if="policy.scope === 'accounts'" v-model="policy.accounts" multiple filterable remote
-               :placeholder="t('saSearch')" :remote-method="search" @visible-change="visible => visible && search('')">
+               :placeholder="t('saSearch')" :remote-method="search" @visible-change="(visible: boolean) => visible && search('')">
       <el-option v-for="row in choices" :key="row.accountId" :label="row.email" :value="row.accountId"/>
     </el-select>
     <small v-if="policy.scope !== 'off'">{{ t('saHelp') }}</small>
@@ -21,16 +21,18 @@
     <small v-if="policy.reply || policy.forward">{{ t('saRead') }}</small>
   </fieldset>
 </template>
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { senders } from './api.js'
-const props = defineProps({policy: Object, domains: Array, labels: Array})
+import { senders } from './api'
+import type {SendAsPolicy} from '@entity/../akira/send-as/policy'
+type Label = {accountId:number,email:string}
+const props = defineProps<{policy: SendAsPolicy,domains:{value:string,label:string}[],labels:Label[]}>()
 const {t} = useI18n()
-const matches = ref([])
+const matches = ref<Label[]>([])
 let request = 0
 const choices = computed(() => [...new Map([...(props.labels || []), ...matches.value].map(a => [a.accountId, a])).values()])
-async function search(q) {
+async function search(q: string) {
   const id = ++request
   const rows = await senders({q, manage: 1})
   if (id === request) matches.value = [...choices.value.filter(a => props.policy.accounts.includes(a.accountId)), ...rows]

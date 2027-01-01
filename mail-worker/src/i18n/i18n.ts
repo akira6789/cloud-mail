@@ -1,0 +1,27 @@
+import i18next from 'i18next';
+import zh from './zh.js'
+import en from './en.js'
+import vi from './vi.js'
+import { request } from '../hono/storage';
+
+const resources = {
+	vi: { translation: vi },
+	en: {
+		translation: en
+	},
+	zh: {
+		translation: zh,
+	},
+};
+
+i18next.init({
+	fallbackLng: ['vi','en'],
+	resources,
+});
+
+export const t = (key: string, values?: Record<string, unknown>): string => {
+	const lang = request()?.header('accept-language')?.split(/[-,;]/, 1)[0].trim().toLowerCase() || 'vi';
+	return i18next.t(key, { ...values, lng: lang });
+}
+
+export default i18next;

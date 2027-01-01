@@ -27,7 +27,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import {computed, ref} from 'vue'
 import {useI18n} from 'vue-i18n'
 import {useSettingStore} from '@/store/setting.js'
@@ -62,17 +62,17 @@ const settingStore = useSettingStore()
 const userStore = useUserStore()
 const currentLogo = computed(() => settingStore.settings.akiraLogo || '')
 const canEdit = computed(() => {
-  const keys = userStore.user.permKeys || []
+  const keys = userStore.user?.permKeys || []
   return keys.includes('*') || keys.includes('setting:set')
 })
 const defaultLogo = `${import.meta.env.BASE_URL}mail.png`
 const visible = ref(false)
 const draft = ref('')
 const busy = ref(false)
-const fileInput = ref(null)
+const fileInput = ref<HTMLInputElement | null>(null)
 
-function fallback(event) {
-  const img = event.currentTarget
+function fallback(event: Event) {
+  const img = event.currentTarget as HTMLImageElement
   if (img.getAttribute('src') !== defaultLogo) img.setAttribute('src', defaultLogo)
 }
 
@@ -81,9 +81,10 @@ function open() {
   visible.value = true
 }
 
-async function selectFile(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
+async function selectFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file || busy.value) return
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 256 * 1024) {
     ElMessage.warning(t('invalidLogo'))
@@ -91,9 +92,9 @@ async function selectFile(event) {
   }
   busy.value = true
   try {
-    const data = await new Promise((resolve, reject) => {
+    const data = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader()
-      reader.onload = () => resolve(reader.result)
+      reader.onload = () => resolve(String(reader.result ?? ""))
       reader.onerror = reject
       reader.readAsDataURL(file)
     })
@@ -113,7 +114,7 @@ async function save() {
   if (busy.value || !canEdit.value) return
   busy.value = true
   try {
-    const logo = await http.put('/setting/setLogo', {logo: draft.value}, {noMsg: true})
+    const logo = await http.put<string>('/setting/setLogo', {logo: draft.value}, {noMsg: true})
     settingStore.settings.akiraLogo = logo
     visible.value = false
     ElMessage.success(globalT('saveSuccessMsg'))

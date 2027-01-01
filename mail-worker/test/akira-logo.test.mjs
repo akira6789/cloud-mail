@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LOGO_KEY, MAX_LOGO_BYTES, validLogo, readLogo, writeLogo } from '../src/akira/branding/logo.js';
+import { LOGO_KEY, MAX_LOGO_BYTES, validLogo, readLogo, writeLogo } from '../src/akira/branding/logo.ts';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aR9kAAAAASUVORK5CYII=';
 const data = (type, bytes) => 'data:image/' + type + ';base64,' + btoa(bytes);
