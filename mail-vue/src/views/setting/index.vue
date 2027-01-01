@@ -6,7 +6,7 @@
       <div class="title">{{$t('profile')}}</div>
       <div class="item setting-row">
         <div>{{$t('emailAccount')}}</div>
-        <div>{{ userStore.user.email }}</div>
+        <div>{{ userStore.user?.email }}</div>
       </div>
       <div class="item setting-row">
         <div>{{$t('password')}}</div>
@@ -96,39 +96,42 @@
     </el-scrollbar>
   </div>
 </template>
-<script setup>
+<script setup lang="ts">
 import {onMounted, reactive, ref, defineOptions} from 'vue'
-import {resetPassword, userDelete} from "@/request/my.js";
-import {useUserStore} from "@/store/user.js";
-import router from "@/router/index.js";
-import {accountList, accountSetSignature} from "@/request/account.js";
-import {useAccountStore} from "@/store/account.js";
+import type {Account} from '@entity/account'
+import {accountList,accountSetSignature} from '@/request/account'
+import {useAccountStore} from '@/store/account'
+import tinyEditor from '@/components/tiny-editor/index.vue'
+import {resetPassword, userDelete} from "@/request/my";
+import {useUserStore} from "@/store/user";
+import router from "@/router/index";
 import {useI18n} from "vue-i18n";
-import {useSettingStore} from "@/store/setting.js";
-import {useUiStore} from "@/store/ui.js";
+import {useSettingStore} from "@/store/setting";
+import {useUiStore} from "@/store/ui";
 import ThemeSelector from "@/components/theme-selector/index.vue";
-import tinyEditor from "@/components/tiny-editor/index.vue";
 
 const { t } = useI18n()
 const settingStore = useSettingStore()
 const uiStore = useUiStore()
 const userStore = useUserStore();
 const setPwdLoading = ref(false)
-const accountStore = useAccountStore()
 const langSelect = ref(settingStore.lang)
-
-const myAccounts = ref([])
-const selectedAccountId = ref(null)
-const signatureEnabled = ref(false)
-const signatureHtml = ref('')
-const sigLoading = ref(false)
-const sigEditorRef = ref(null)
 
 defineOptions({
   name: 'setting'
 })
 
-function parseSignaturePayload(raw) {
+const accountStore = useAccountStore()
+
+const myAccounts = ref<Account[]>([])
+const selectedAccountId = ref<number | null>(null)
+const signatureEnabled = ref(false)
+const signatureHtml = ref('')
+const sigLoading = ref(false)
+const sigEditorRef = ref<InstanceType<typeof tinyEditor> | null>(null)
+
+
+function parseSignaturePayload(raw?:string) {
   const str = String(raw || '')
   if (str.startsWith('<!--sig:on-->')) {
     return { enabled: true, html: str.slice('<!--sig:on-->'.length) }
@@ -154,25 +157,25 @@ onMounted(async () => {
   }
 })
 
-function onSelectSignatureAccount(accId) {
+function onSelectSignatureAccount(accId: number) {
   const target = myAccounts.value.find(item => item.accountId === accId)
   const parsed = parseSignaturePayload(target?.signature)
   signatureEnabled.value = parsed.enabled
   signatureHtml.value = parsed.html
 }
 
-async function convertBlobImagesToBase64(html) {
+async function convertBlobImagesToBase64(html: string) {
   if (!html || !html.includes('blob:')) return html
   const parser = new DOMParser()
   const doc = parser.parseFromString(html, 'text/html')
   const imgs = Array.from(doc.querySelectorAll('img[src^="blob:"]'))
   for (const img of imgs) {
     try {
-      const res = await fetch(img.getAttribute('src'))
+      const res = await fetch(img.getAttribute('src') || '')
       const blob = await res.blob()
-      const dataUrl = await new Promise((resolve) => {
+      const dataUrl = await new Promise<string>((resolve) => {
         const reader = new FileReader()
-        reader.onloadend = () => resolve(reader.result)
+        reader.onloadend = () => resolve(String(reader.result ?? ""))
         reader.readAsDataURL(blob)
       })
       img.setAttribute('src', dataUrl)
@@ -187,7 +190,7 @@ async function saveSignature() {
   if (!selectedAccountId.value || sigLoading.value) return
   sigLoading.value = true
   try {
-    const rawHtml = sigEditorRef.value ? sigEditorRef.value.getContent() : signatureHtml.value
+    const rawHtml = sigEditorRef.value ? (sigEditorRef.value.getContent() ?? "") : signatureHtml.value
     const cleanHtml = await convertBlobImagesToBase64(rawHtml)
     const strippedText = cleanHtml.replace(/<[^>]*>/g, '').trim()
 
@@ -216,7 +219,7 @@ async function saveSignature() {
   }
 }
 
-function changeLang(lang) {
+function changeLang(lang: "zh" | "en" | "vi") {
   let setting = {}
   try {
     setting = JSON.parse(localStorage.getItem('setting') || '{}')

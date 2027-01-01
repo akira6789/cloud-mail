@@ -167,34 +167,38 @@
     </el-dialog>
   </div>
 </template>
-<script setup>
+<script setup lang="ts">
+import DOMPurify from 'dompurify'
+import SenderPicker from '@/akira/send-as/SenderPicker.vue'
+import {senders, type SenderRow} from '@/akira/send-as/api'
+import {hasPerm} from '@/perm/perm'
+import type {EmailRow, MailForm} from '@/types/email'
 import tinyEditor from '@/components/tiny-editor/index.vue'
 import {h, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, computed} from "vue";
 import {Icon} from "@iconify/vue";
-import {useUserStore} from "@/store/user.js";
-import {emailSend} from "@/request/email.js";
-import DOMPurify from 'dompurify'
-import SenderPicker from '@/akira/send-as/SenderPicker.vue'
-import {senders} from '@/akira/send-as/api.js'
-import {hasPerm} from '@/perm/perm.js'
-import {replyAddresses} from '@/utils/mail-recipients.js'
-import {isEmail} from "@/utils/verify-utils.js";
-import {useAccountStore} from "@/store/account.js";
-import {useEmailStore} from "@/store/email.js";
-import {fileToBase64, formatBytes} from "@/utils/file-utils.js";
-import {getIconByName} from "@/utils/icon-utils.js";
+import {useUserStore} from "@/store/user";
+import {emailSend} from "@/request/email";
+import {replyAddresses} from '@/utils/mail-recipients'
+import {isEmail} from "@/utils/verify-utils";
+import {useAccountStore} from "@/store/account";
+import {useEmailStore} from "@/store/email";
+import {fileToBase64, formatBytes} from "@/utils/file-utils";
+import {getIconByName} from "@/utils/icon-utils";
 import sendPercent from "@/components/send-percent/index.vue"
-import {escapeEmailText, sanitizeEmailHtml} from '@/utils/email-html.js'
-import {toOssDomain} from "@/utils/convert.js";
-import {formatDetailDate} from "@/utils/day.js";
-import {useSettingStore} from "@/store/setting.js";
-import {userDraftStore} from "@/store/draft.js";
-import {useWriterStore} from "@/store/writer.js";
-import db from "@/db/db.js";
+import {escapeEmailText, sanitizeEmailHtml} from '@/utils/email-html'
+import {toOssDomain} from "@/utils/convert";
+import {formatDetailDate} from "@/utils/day";
+import {useSettingStore} from "@/store/setting";
+import {userDraftStore} from "@/store/draft";
+import {useWriterStore} from "@/store/writer";
+import db from "@/db/db";
 import dayjs from "dayjs";
 import {useI18n} from "vue-i18n";
-import router from "@/router/index.js";
+import router from "@/router/index";
 import {ElMessageBox} from "element-plus";
+
+type Contact = {email: string}
+type Target = 'receive' | 'cc' | 'bcc'
 
 defineExpose({
   open,
@@ -209,32 +213,36 @@ const draftStore = userDraftStore()
 const settingStore = useSettingStore()
 const emailStore = useEmailStore();
 const accountStore = useAccountStore()
-const editor = ref({})
+const editor = ref<InstanceType<typeof tinyEditor> | null>(null)
 const userStore = useUserStore();
 const show = ref(false);
 const percent = ref(0)
-let percentMessage = null
+let percentMessage: ReturnType<typeof ElMessage> | null = null
 let sending = false
 const defValue = ref('')
 const initialComposeContent = ref('')
-const contactsTabRef = ref({})
+const contactsTabRef = ref<{
+  getSelectionRows(): Contact[]
+  toggleRowSelection(row: Contact): void
+  clearSelection(): void
+} | null>(null)
 const showContacts = ref(false)
 const contactTarget = ref('receive')
 const showCc = ref(false)
 const showBcc = ref(false)
-const ccInputRef = ref()
-const bccInputRef = ref()
-const mySelect = ref()
-const ccSelectRef = ref()
-const bccSelectRef = ref()
+const ccInputRef = ref<{focus(): void} | null>(null)
+const bccInputRef = ref<{focus(): void} | null>(null)
+const mySelect = ref<{toggleMenu(): void} | null>(null)
+const ccSelectRef = ref<{toggleMenu(): void} | null>(null)
+const bccSelectRef = ref<{toggleMenu(): void} | null>(null)
 const suggestOpen = { receive: false, cc: false, bcc: false }
 const backReply = reactive({
-  receiveEmail: [],
+  receiveEmail: [] as string[],
   subject: '',
   content: '',
   sendType: ''
 })
-const form = reactive({
+const form = reactive<MailForm>({
   sendEmail: '',
   receiveEmail: [],
   ccEmail: [],
@@ -252,12 +260,12 @@ const form = reactive({
   draftId: null,
 })
 
-const selectRecipientList = ref([])
-const ccSuggestList = ref([])
-const bccSuggestList = ref([])
+const selectRecipientList = ref<string[]>([])
+const ccSuggestList = ref<string[]>([])
+const bccSuggestList = ref<string[]>([])
 const suggestListMap = { receive: selectRecipientList, cc: ccSuggestList, bcc: bccSuggestList }
 const suggestSelectMap = { receive: mySelect, cc: ccSelectRef, bcc: bccSelectRef }
-const suggestFieldMap = { receive: 'receiveEmail', cc: 'ccEmail', bcc: 'bccEmail' }
+const suggestFieldMap = { receive: 'receiveEmail', cc: 'ccEmail', bcc: 'bccEmail' } as const
 
 const contacts = computed(() => writerStore.sendRecipientRecord.map(item => ({email: item})))
 const togetherSendLabel = computed(() => {
@@ -277,13 +285,13 @@ const sendButtonLabel = computed(() => {
 
 function syncSenderAccount() {
   if (!accountStore.currentAccount?.email) {
-    form.sendEmail = userStore.user.email;
-    form.accountId = userStore.user.account.accountId;
-    form.name = userStore.user.name;
+    form.sendEmail = userStore.user?.email ?? "";
+    form.accountId = userStore.user?.account.accountId ?? -1;
+    form.name = userStore.user?.name ?? "";
   } else {
     form.sendEmail = accountStore.currentAccount.email;
     form.accountId = accountStore.currentAccount.accountId;
-    form.name = accountStore.currentAccount.name;
+    form.name = accountStore.currentAccount.name ?? "";
   }
 }
 
@@ -292,7 +300,7 @@ const delegated = ref(false)
 const switching = ref(false)
 let revision = 0
 
-function signatureHtml(sig) {
+function signatureHtml(sig?: string) {
   const raw = String(sig || '')
   if (!raw.startsWith('<!--sig:on-->')) return ''
   const body = DOMPurify.sanitize(raw.slice('<!--sig:on-->'.length).trim(), {ALLOW_DATA_ATTR: false})
@@ -301,28 +309,28 @@ function signatureHtml(sig) {
   return `<div class="cm-signature" data-akira-current="1"><br><div>--</div>${body}</div>`
 }
 
-function setSender(row) {
+function setSender(row: SenderRow) {
   form.accountId = row.accountId
   form.sendEmail = row.email
   form.name = row.name || row.email.split('@')[0]
   delegated.value = !!row.delegated
 }
 
-async function changeSender(id) {
+async function changeSender(id: number) {
   const ticket = ++revision
   switching.value = true
   try {
     const [row] = await senders({id})
     if (ticket !== revision) return
     if (!row) return ElMessage.warning(t('saDenied'))
-    editor.value.replaceSignature(signatureHtml(row.signature))
+    editor.value?.replaceSignature(signatureHtml(row.signature))
     setSender(row)
   } finally {
     if (ticket === revision) switching.value = false
   }
 }
 
-async function resolveCurrentSignatureHtml(source) {
+async function resolveCurrentSignatureHtml(source?: EmailRow) {
   syncSenderAccount()
   delegated.value = false
   if (source && (form.fromAllMail || (form.sendType === 'reply' && source.type === 1))) {
@@ -334,7 +342,7 @@ async function resolveCurrentSignatureHtml(source) {
     ElMessage.warning(t('saFallback'))
   }
   const current = accountStore.currentAccount
-  const own = current?.accountId === form.accountId ? current : userStore.user.account
+  const own = current?.accountId === form.accountId ? current : userStore.user?.account
   if (typeof own?.signature === 'string') return signatureHtml(own.signature)
   const [row] = await senders({id: form.accountId})
   return signatureHtml(row?.signature)
@@ -347,7 +355,7 @@ function clearCcBcc() {
   showBcc.value = false
 }
 
-function selectSendMode(mode) {
+function selectSendMode(mode: MailForm['manyType']) {
   form.manyType = mode
   if (mode === 'divide') {
     clearCcBcc()
@@ -366,7 +374,7 @@ function openContacts(target = 'receive') {
   nextTick(() => {
     form[targetAddressKey()].forEach(item => {
       if (writerStore.sendRecipientRecord.includes(item)) {
-        contactsTabRef.value.toggleRowSelection({email: item});
+        contactsTabRef.value?.toggleRowSelection({email: item});
       }
     })
   })
@@ -378,7 +386,7 @@ function deleteContact() {
     cancelButtonText: t('cancel'),
     type: 'warning'
   }).then(() => {
-    const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
+    const contactList = (contactsTabRef.value?.getSelectionRows() ?? []).map(item => item.email);
     const key = targetAddressKey()
     form[key] = form[key].filter(item => !contactList.includes(item));
     writerStore.sendRecipientRecord = writerStore.sendRecipientRecord.filter(item => !contactList.includes(item));
@@ -387,7 +395,7 @@ function deleteContact() {
 
 function chooseContact() {
 
-  const contactList = contactsTabRef.value.getSelectionRows().map(item => item.email);
+  const contactList = (contactsTabRef.value?.getSelectionRows() ?? []).map(item => item.email);
   const key = targetAddressKey()
   contactList.forEach(item => {
     if (!form[key].includes(item)) {
@@ -403,27 +411,27 @@ function chooseContact() {
 }
 
 function clearSelectContact() {
-  contactsTabRef.value.clearSelection();
+  contactsTabRef.value?.clearSelection();
 }
 
-function toggleContactRow(row, column) {
+function toggleContactRow(row: Contact, column: {type: string}) {
   if (column?.type === 'selection') return
-  contactsTabRef.value.toggleRowSelection(row)
+  contactsTabRef.value?.toggleRowSelection(row)
 }
 
-function toggleSuggest(target) {
+function toggleSuggest(target: Target) {
   suggestSelectMap[target].value?.toggleMenu()
 }
 
-function suggestStatusChange(target, status) {
+function suggestStatusChange(target: Target, status: boolean) {
   suggestOpen[target] = status
 }
 
-function suggestChange(target, value) {
+function suggestChange(target: Target, value: string) {
   form[suggestFieldMap[target]].push(value)
 }
 
-function updateSuggest(target, value) {
+function updateSuggest(target: Target, value: string) {
   const field = suggestFieldMap[target]
   const list = writerStore.sendRecipientRecord.filter(item => value && !form[field].includes(item) && item.startsWith(value)).slice(0, 10)
   suggestListMap[target].value = list
@@ -438,14 +446,14 @@ function updateSuggest(target, value) {
 }
 
 function closeOpenSuggest() {
-  for (const target of ['receive', 'cc', 'bcc']) {
+  for (const target of ['receive', 'cc', 'bcc'] as const) {
     if (suggestOpen[target]) toggleSuggest(target)
   }
 }
 
-function addAddressTag(list, val) {
+function addAddressTag(list: string[], val: string | string[]) {
   const emails = Array.from(new Set(
-      val.split(/[,，]/).map(item => item.trim()).filter(item => item)
+      String(val).split(/[,，]/).map(item => item.trim()).filter(item => item)
   ));
 
   list.splice(list.length - 1, 1)
@@ -460,15 +468,15 @@ function addAddressTag(list, val) {
   return has
 }
 
-function addTagChange(val) {
+function addTagChange(val: string | string[]) {
   if (addAddressTag(form.receiveEmail, val) && suggestOpen.receive) toggleSuggest('receive')
 }
 
-function addCcTag(val) {
+function addCcTag(val: string | string[]) {
   if (addAddressTag(form.ccEmail, val) && suggestOpen.cc) toggleSuggest('cc')
 }
 
-function addBccTag(val) {
+function addBccTag(val: string | string[]) {
   if (addAddressTag(form.bccEmail, val) && suggestOpen.bcc) toggleSuggest('bcc')
 }
 
@@ -503,7 +511,7 @@ function clearContent() {
 
 }
 
-function delAtt(index) {
+function delAtt(index: number) {
   form.attachments.splice(index, 1);
 }
 
@@ -513,9 +521,10 @@ function chooseFile() {
   doc.setAttribute("type", "file")
   doc.multiple = true;
   doc.click()
-  doc.onchange = async (e) => {
+  doc.onchange = async () => {
 
-    const fileList = e.target.files;
+    const fileList = doc.files;
+    if (!fileList) return;
 
     for (const file of fileList) {
 
@@ -531,7 +540,7 @@ function chooseFile() {
   }
 }
 
-function notifySendFailure({code, message}) {
+function notifySendFailure({code, message}: {code: number; message: string}) {
   ElNotification({
     title: t('sendFailMsg'),
     type: code === 403 ? 'warning' : 'error',
@@ -566,7 +575,7 @@ async function sendEmail() {
     return
   }
 
-  form.content = editor.value.getContent();
+  form.content = (editor.value?.getContent() ?? '');
 
   if (!form.content) {
     ElMessage({
@@ -605,7 +614,7 @@ async function sendEmail() {
   show.value = false
 
   emailSend(form, (e) => {
-    percent.value = Math.round((e.loaded * 98) / e.total)
+    if (e.total) percent.value = Math.round((e.loaded * 98) / e.total)
   }).then(result => {
     const emailList = Array.isArray(result) ? result : result.emails
     const email = emailList[0]
@@ -616,7 +625,7 @@ async function sendEmail() {
     userStore.refreshUserInfo();
     addRecipientRecord();
 
-    if (result.failedRecipients?.length) {
+    if (!Array.isArray(result) && result.failedRecipients?.length) {
       form.receiveEmail = result.failedRecipients
       show.value = true
       ElNotification({
@@ -631,7 +640,7 @@ async function sendEmail() {
     ElNotification({
       title: t('sendSuccessMsg'),
       type: "success",
-      message: h('span', {style: 'color: teal'}, email.subject),
+      message: h('span', {style: 'color: teal'}, email.subject ?? ''),
       position: 'bottom-right'
     })
 
@@ -653,15 +662,15 @@ async function sendEmail() {
     show.value = true
     addRecipientRecord();
   }).finally(() => {
-    percentMessage.close()
+    percentMessage?.close()
     percent.value = 0
     sending = false
   })
 }
 
 function addRecipientRecord() {
-  const seen = new Set()
-  const addresses = []
+  const seen = new Set<string>()
+  const addresses: string[] = []
   for (const email of [...form.receiveEmail, ...form.ccEmail, ...form.bccEmail]) {
     const key = String(email).trim().toLowerCase()
     if (!key || seen.has(key)) continue
@@ -700,10 +709,10 @@ function resetForm() {
   backReply.subject = ''
   backReply.receiveEmail = []
   backReply.sendType = ''
-  editor.value.clearEditor()
+  editor.value?.clearEditor()
 }
 
-function change(content, text) {
+function change(content: string, text: string) {
   form.content = content;
   form.text = text
 }
@@ -713,17 +722,17 @@ function focusChange() {
   hideEmptyCcBcc()
 }
 
-async function openForward(email, fromAll = false) {
-  resetForm()
-  form.fromAllMail = fromAll
-  form.emailId = email.emailId
+async function openForward(email: EmailRow, fromAll = false) {
+  resetForm();
+  form.fromAllMail = fromAll;
+  form.emailId = email.emailId;
 
   email.subject = email.subject || ''
 
   form.subject = email.subject
   form.sendType = 'forward'
-
   const sigHtml = await resolveCurrentSignatureHtml(email)
+
   defValue.value = ''
 
   setTimeout(() => {
@@ -731,7 +740,7 @@ async function openForward(email, fromAll = false) {
     open(true)
 
     nextTick(() => {
-      backReply.content = editor.value.getContent()
+      backReply.content = (editor.value?.getContent() ?? '')
       backReply.subject = form.subject
       backReply.receiveEmail = [...form.receiveEmail]
       backReply.sendType = form.sendType
@@ -740,9 +749,10 @@ async function openForward(email, fromAll = false) {
   });
 }
 
-async function openReply(email, fromAll = false) {
-  resetForm()
-  form.fromAllMail = fromAll
+async function openReply(email: EmailRow, fromAll = false) {
+
+  resetForm();
+  form.fromAllMail = fromAll;
 
   email.subject = email.subject || ''
 
@@ -774,7 +784,7 @@ async function openReply(email, fromAll = false) {
     open(true)
 
     nextTick(() => {
-      backReply.content = editor.value.getContent()
+      backReply.content = (editor.value?.getContent() ?? '')
       backReply.subject = form.subject
       backReply.receiveEmail = [...form.receiveEmail]
       backReply.sendType = form.sendType
@@ -783,7 +793,7 @@ async function openReply(email, fromAll = false) {
 
 }
 
-function quotedBody(email) {
+function quotedBody(email: EmailRow) {
   if (!email.content) {
     return `<pre style="font-family: inherit;word-break: break-word;white-space: pre-wrap;margin: 0">${escapeEmailText(email.text)}</pre>`
   }
@@ -794,25 +804,23 @@ function quotedBody(email) {
 async function open(preserveContent = false) {
   if (!preserveContent) {
     form.fromAllMail = false
-    const sigHtml = await resolveCurrentSignatureHtml();
-    defValue.value = '';
+    const sigHtml = await resolveCurrentSignatureHtml()
+    defValue.value = ''
     setTimeout(() => {
-      defValue.value = sigHtml ? `<div><br></div>${sigHtml}` : '';
-      nextTick(() => {
-        initialComposeContent.value = editor.value.getContent();
-      });
-    });
+      defValue.value = sigHtml ? `<div><br></div>${sigHtml}` : ''
+      nextTick(() => { initialComposeContent.value = editor.value?.getContent() ?? '' })
+    })
   }
-  show.value = true;
-  editor.value.focus()
+  show.value = true
+  editor.value?.focus()
 }
 
-async function openDraft(draft) {
-  const [row] = await senders({id: draft.accountId})
-  if (!row) return ElMessage.warning(t('saDenied'))
-  form.fromAllMail = false
+async function openDraft(draft: MailForm) {
+  const [row] = await senders({id:draft.accountId});
+  if (!row) return ElMessage.warning(t("saDenied"));
   Object.assign(form, {...draft, manyType: draft.manyType || 'together'})
-  setSender(row)
+  form.fromAllMail = false;
+  setSender(row);
   form.ccEmail = draft.ccEmail || []
   form.bccEmail = draft.bccEmail || []
   if (form.manyType === 'divide') {
@@ -823,10 +831,10 @@ async function openDraft(draft) {
   defValue.value = ''
   setTimeout(() => defValue.value = form.content)
   show.value = true;
-  editor.value.focus()
+  editor.value?.focus()
 }
 
-const handleKeyDown = (event) => {
+const handleKeyDown = (event: KeyboardEvent) => {
   if (event.key === 'Escape') {
     close()
   }
@@ -845,7 +853,7 @@ function close() {
   closeOpenSuggest();
 
   if (!form.content) {
-    form.content = editor.value.getContent();
+    form.content = (editor.value?.getContent() ?? '');
   }
 
   if (form.draftId) {
@@ -855,7 +863,7 @@ function close() {
     return;
   }
 
-  const currentEditorHtml = editor.value.getContent();
+  const currentEditorHtml = editor.value?.getContent() ?? "";
   const isUnmodifiedCompose = !form.sendType && currentEditorHtml === initialComposeContent.value;
 
   if ((isUnmodifiedCompose || !currentEditorHtml) && !form.subject && form.receiveEmail.length === 0 && form.ccEmail.length === 0 && form.bccEmail.length === 0) {
@@ -866,7 +874,7 @@ function close() {
 
   if (backReply.sendType === 'reply' || backReply.sendType === 'forward') {
     let subjectFlag = form.subject === backReply.subject
-    let contentFlag = editor.value.getContent() === backReply.content
+    let contentFlag = (editor.value?.getContent() ?? '') === backReply.content
     const receiveFlag = form.receiveEmail.length === backReply.receiveEmail.length
         && form.receiveEmail.every((address, index) => address === backReply.receiveEmail[index])
     if (subjectFlag && contentFlag && receiveFlag) {
@@ -882,12 +890,12 @@ function close() {
     type: 'warning',
     distinguishCancelAndClose: true
   }).then(async () => {
-    const formData = {...toRaw(form)};
-    delete formData.draftId
-    delete formData.attachments
-    formData.createTime = dayjs().utc().format('YYYY-MM-DD HH:mm:ss');
-    const draftId = await db.value.draft.add({...formData})
-    db.value.att.add({draftId, attachments: toRaw(form.attachments)})
+    const database = db.value
+    if (!database) return
+    const {draftId: previousId, attachments, ...formData} = toRaw(form)
+    const createTime = dayjs().utc().format('YYYY-MM-DD HH:mm:ss')
+    const draftId = await database.draft.add({...formData, createTime})
+    await database.att.add({draftId, attachments})
     draftStore.refreshList++
     show.value = false
     await nextTick(() => {

@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { replyAddresses, recipientNames } from '../src/utils/mail-recipients.js'
+import { readFile } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
+const source = stripTypeScriptTypes(await readFile(new URL('../src/utils/mail-recipients.ts',import.meta.url),'utf8'))
+ .replace("'@entity-const'",JSON.stringify(new URL('../../mail-worker/src/const/entity-const.ts',import.meta.url).href))
+const {replyAddresses, recipientNames} = await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 
 test('received mail replies to sender', () => {
   assert.deepEqual(replyAddresses({type: 0, sendEmail: 'sender@example.org', toEmail: 'me@example.org'}), ['sender@example.org'])
